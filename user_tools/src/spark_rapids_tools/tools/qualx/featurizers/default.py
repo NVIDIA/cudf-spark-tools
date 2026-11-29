@@ -202,8 +202,8 @@ def extract_raw_features(
                 remove_failed_sql=remove_failed_sql
             ))
             unique_app_ids.append(app_id)
-        except DataSourceError as ex:
-            # fall back for this app instead of predicting it with zero scan features
+        except (AppInfoError, DataSourceError) as ex:
+            # fall back for this app instead of predicting it with missing app info or zero scan features
             log_fallback(logger, [app_id], fallback_reason=str(ex))
     if not app_id_tables:
         return pd.DataFrame(columns=list(expected_raw_features))
@@ -236,6 +236,7 @@ def extract_raw_features(
 
     if get_label() == 'duration_sum':
         # override appDuration with sum(duration_sum) across all stages per appId
+        app_tbl['appId'] = app_tbl['appId'].str.strip()
         app_duration_sum = job_stage_agg_tbl.groupby('appId')['duration_sum'].sum().reset_index()
         app_duration_sum = app_duration_sum.rename(columns={'duration_sum': 'appDuration'})
         app_tbl = app_tbl.merge(app_duration_sum, on=['appId'], how='left', suffixes=['_orig', None])
@@ -530,6 +531,10 @@ class DataSourceError(Exception):
     """data_source_information exists but cannot be used."""
 
 
+class AppInfoError(Exception):
+    """application_information is missing, unreadable or has no rows."""
+
+
 def empty_data_source_tbl() -> pd.DataFrame:
     """Typed empty data_source_information table, so the per-(appId, sqlID) aggregation works without rows."""
     return pd.DataFrame(columns=DS_KEY_COLS + DS_METRIC_COLS).astype(
@@ -626,6 +631,10 @@ def load_csv_files(
         # TODO: Update 'durationStr' if it is included as a model feature in the future.
         app_info['duration'] = qual_tool_app_duration.iloc[0]
 
+    if app_info.empty:
+        raise AppInfoError(f'Missing or empty application_information for {app_id}')
+    clean_app_id = str(app_info['appId'].iloc[0]).strip()
+
     # Allow user-provided 'ds_name' as 'appName'
     # appName = app_info['appName'].iloc[0]
     app_name = sgl_app['ds_name'].iloc[0]
@@ -714,7 +723,7 @@ def load_csv_files(
     sql_ops_metrics = scan_tbl('sql_plan_metrics_for_application')
     stages_supp = pd.DataFrame(columns=['appId', 'sqlID', 'stageIds'])
     if not sql_ops_metrics.empty and not app_info.empty:
-        sql_ops_metrics['appId'] = app_info['appId'].iloc[0].strip()
+        sql_ops_metrics['appId'] = clean_app_id
         sql_ops_metrics['appName'] = app_name
         if node_level_supp is not None:
             if qualtool_filter == 'stage':
@@ -792,7 +801,7 @@ def load_csv_files(
         job_stage_agg_tbl = job_stage_agg_tbl.rename(
             columns={'numTasks': 'numTasks_sum', 'duration_avg': 'duration_mean'}
         )
-        job_stage_agg_tbl['appId'] = app_info['appId'].iloc[0]
+        job_stage_agg_tbl['appId'] = clean_app_id
         job_stage_agg_tbl['appName'] = app_name
 
         # Only need job level aggs for now since one-to-many relationships between stageID and sqlID.
@@ -874,7 +883,7 @@ def load_csv_files(
 
     whole_stage_tbl = scan_tbl('wholestagecodegen_mapping', warn_on_error=False)
     if not whole_stage_tbl.empty:
-        whole_stage_tbl['appId'] = app_info['appId'].iloc[0]
+        whole_stage_tbl['appId'] = clean_app_id
 
     # Merge certain tables:
     if not any(
@@ -906,7 +915,7 @@ def load_csv_files(
         failed_jobs = scan_tbl('failed_jobs', warn_on_error=False)
         if not failed_jobs.empty and not job_map_tbl.empty:
             aborted_jobs = failed_jobs.loc[
-                failed_jobs.failureReason.str.contains('aborted')
+                failed_jobs.failureReason.str.contains('aborted', na=False)
             ][['jobID']]
             aborted_jobs['jobID'] = 'job_' + aborted_jobs['jobID'].astype(str)
             aborted_jobs_sql_id = job_map_tbl.merge(
@@ -934,9 +943,9 @@ def load_csv_files(
 
     # Read failed_tasks table
     failed_tasks = scan_tbl('failed_tasks', warn_on_error=False)
-    if not failed_tasks.empty:
+    if not failed_tasks.empty and not sql_to_stage.empty:
         # add appId and appName
-        failed_tasks['appId'] = app_info['appId'].iloc[0]
+        failed_tasks['appId'] = clean_app_id
         failed_tasks['appName'] = app_name
         # aggregate failed tasks per appName, appId, sqlID
         failed_tasks = failed_tasks.groupby(['appName', 'appId', 'stageId'])['attempt'].count().reset_index()
@@ -951,7 +960,7 @@ def load_csv_files(
     # Read data_source_information table
     ds_tbl = load_data_source_tbl(sgl_app)
     if not ds_tbl.empty:
-        ds_tbl['appId'] = app_info['appId'].iloc[0]
+        ds_tbl['appId'] = clean_app_id
 
     out = {
         'app_tbl': app_info_mg,

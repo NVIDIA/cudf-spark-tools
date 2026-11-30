@@ -915,7 +915,9 @@ def load_csv_files(
         failed_jobs = scan_tbl('failed_jobs', warn_on_error=False)
         if not failed_jobs.empty and not job_map_tbl.empty:
             aborted_jobs = failed_jobs.loc[
-                failed_jobs.failureReason.str.contains('aborted', na=False)
+                failed_jobs.failureReason.astype('string').str.contains(
+                    'aborted', na=False
+                )
             ][['jobID']]
             aborted_jobs['jobID'] = 'job_' + aborted_jobs['jobID'].astype(str)
             aborted_jobs_sql_id = job_map_tbl.merge(

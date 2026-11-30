@@ -202,6 +202,17 @@ class TestDefaultFeaturizer(SparkRapidsToolsUT):
         # sqlID 1 belongs to the aborted job and is dropped, sqlID 0 has an empty reason and stays
         assert list(features['sqlID']) == [0]
 
+    def test_all_empty_failure_reasons_are_not_aborted(self, tmp_path):
+        # an all-empty column is read back from csv as float NaN, where .str raises AttributeError
+        def edit(tables):
+            tables['failed_jobs'] = pd.DataFrame([
+                {'jobID': 0, 'jobResult': 'JobFailed', 'failureReason': None},
+                {'jobID': 1, 'jobResult': 'JobFailed', 'failureReason': None}])
+
+        features = _extract(tmp_path, {'app-1': 'absent'}, edit=edit)
+        assert set(features['appId']) == {'app-1'}
+        assert list(features['sqlID']) == [0, 1]
+
     def test_failed_tasks_without_sql_to_stage(self, tmp_path):
         # previously KeyError on sql_to_stage[['stageId', 'sqlID']]
         def edit(tables):

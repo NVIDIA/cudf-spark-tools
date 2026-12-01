@@ -1,6 +1,11 @@
 
 <br/>
 
+## Release [v26.10.4](https://github.com/NVIDIA/cudf-spark-tools/tree/v26.10.4)
+Generated on 2026-12-01
+- no changes
+<br/>
+
 ## Release [v26.10.3](https://github.com/NVIDIA/cudf-spark-tools/tree/v26.10.3)
 Generated on 2026-11-24
 ### Autotuner

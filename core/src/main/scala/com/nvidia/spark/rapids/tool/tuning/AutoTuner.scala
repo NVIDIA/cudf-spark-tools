@@ -1822,6 +1822,29 @@ abstract class AutoTuner(
       !skippedRecommendations.contains("spark.rapids.shuffle.multithreaded.skipMerge")
   }
 
+  private def configuredRapidsHostLimitMB: Option[Long] = {
+    import AutoTuner.{RapidsHostLimitEnabled, RapidsHostLimitSize}
+
+    if (skippedRecommendations.contains(RapidsHostLimitEnabled) ||
+        skippedRecommendations.contains(RapidsHostLimitSize) ||
+        !getPropertyValue(RapidsHostLimitEnabled).exists(_.trim.equalsIgnoreCase("true"))) {
+      None
+    } else {
+      getPropertyValue(RapidsHostLimitSize).flatMap(memorySizeMB(_)).filter(_ > 0)
+    }
+  }
+
+  private def recommendQualificationShuffleConnections(): Unit = {
+    val key = "spark.shuffle.io.numConnectionsPerPeer"
+    if (autoTunerHelper == QualificationAutoTunerHelper && targetUsesSkipMergeShuffle &&
+        configuredRapidsHostLimitMB.isDefined && getPropertyValue(key).isEmpty &&
+        !ignoreRecommendation(key) && !platform.isPropertyPreserved(key)) {
+      appendRecommendation(key, 4)
+      appendComment(key,
+        "is set to 4 for RAPIDS multithreaded skipMerge with a configured host memory limit.")
+    }
+  }
+
   /** Reduce the first GPU run's pinned pool when CPU shuffle indicates pageable pressure. */
   private def qualifySkipMergeHostMemory(
       memory: MemorySettings,
@@ -3240,6 +3263,7 @@ abstract class AutoTuner(
       calculateJobLevelRecommendations()
       calculateClusterLevelRecommendations()
       recommendQualificationParquetSplit()
+      recommendQualificationShuffleConnections()
       // Final downward-only pass. It runs last so that it sees the effective normal shuffle
       // partition recommendation, and it can only lower that value, never raise it.
       recommendDownwardShufflePartitions()

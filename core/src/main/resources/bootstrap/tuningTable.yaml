@@ -415,6 +415,13 @@ tuningDefinitions:
     category: tuning
     confType:
       name: string
+  - label: spark.shuffle.io.numConnectionsPerPeer
+    description: Number of connections between two shuffle peers.
+    enabled: true
+    level: cluster
+    category: tuning
+    confType:
+      name: int
   - label: spark.sql.adaptive.enabled
     description: >-
       When true, enable adaptive query execution, which re-optimizes the query plan in the middle of

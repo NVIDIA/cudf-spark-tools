@@ -94,6 +94,7 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     val hostLimit = "spark.rapids.memory.host.offHeapLimit.size"
     val hostLimitEnabled = "spark.rapids.memory.host.offHeapLimit.enabled"
     val skipMerge = "spark.rapids.shuffle.multithreaded.skipMerge"
+    val connections = "spark.shuffle.io.numConnectionsPerPeer"
     val defaults = Map(
       "spark.executor.instances" -> "2",
       hostLimitEnabled -> "true",
@@ -126,6 +127,7 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     val (recommended, comments) = qualify(Some(74L))
     recommended(pinned) shouldBe "16g"
     recommended(hostLimit) shouldBe "56g"
+    recommended(connections) shouldBe "4"
     comments should include("CPU shuffle stage 1032")
 
     val explicit = qualify(Some(74L), Map(hostLimit -> "59g"))._1
@@ -141,6 +143,14 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     qualify(Some(74L), Map("spark.sql.files.maxPartitionBytes" -> "600m"))._1(pinned) shouldBe "32g"
     qualify(Some(74L), Map(pinned -> "40g"))._1(pinned) shouldBe "40g"
     qualify(Some(74L), excluded = List(hostLimit))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map(connections -> "2"))._1(connections) shouldBe "2"
+    qualify(Some(74L), Map(skipMerge -> "false"))._1.get(connections) shouldBe None
+    qualify(Some(74L), Map("spark.shuffle.service.enabled" -> "true"))._1
+      .get(connections) shouldBe None
+    qualify(Some(74L), Map("spark.shuffle.manager" -> "sort"))._1
+      .get(connections) shouldBe None
+    qualify(Some(74L), excluded = List(hostLimit))._1.get(connections) shouldBe None
+    qualify(Some(74L), excluded = List(connections))._1.get(connections) shouldBe None
 
     val fileSplit = "spark.sql.files.maxPartitionBytes"
     val p95 = Some(21L * 1024 * 1024)
@@ -158,6 +168,7 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
         omitHostEnabled = true)._1
       cloud(hostLimitEnabled) shouldBe "true"
       cloud(hostLimit) shouldBe "13926m"
+      cloud(connections) shouldBe "4"
       cloud(pinned) shouldBe "4g"
     }
   }

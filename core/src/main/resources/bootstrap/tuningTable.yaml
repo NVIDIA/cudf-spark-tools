@@ -272,6 +272,21 @@ tuningDefinitions:
     category: tuning
     confType:
       name: boolean
+  - label: spark.rapids.memory.host.offHeapLimit.enabled
+    description: Enables the RAPIDS host off-heap memory limit.
+    enabled: true
+    level: cluster
+    category: tuning
+    confType:
+      name: boolean
+  - label: spark.rapids.memory.host.offHeapLimit.size
+    description: Maximum RAPIDS host off-heap memory per executor, including pinned memory.
+    enabled: true
+    level: cluster
+    category: tuning
+    confType:
+      name: byte
+      defaultUnit: Byte
   - label: spark.rapids.memory.pinnedPool.size
     description: The size of the pinned memory pool in bytes unless otherwise specified. Use 0 to disable the pool.
     enabled: true

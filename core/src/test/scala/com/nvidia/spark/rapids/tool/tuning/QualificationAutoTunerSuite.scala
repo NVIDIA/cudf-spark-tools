@@ -588,6 +588,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
             |--conf spark.executor.resource.gpu.amount=1
             |--conf spark.locality.wait=0
             |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+            |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+            |--conf spark.rapids.memory.host.offHeapLimit.size=8355m
             |--conf spark.rapids.memory.pinnedPool.size=4g
             |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
             |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -610,6 +612,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
             |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
             |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
             |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+            |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+            |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
             |- 'spark.rapids.memory.pinnedPool.size' was not set.
             |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
             |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -691,6 +695,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=21243m
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -709,6 +715,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -835,6 +843,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.discoveryScript=/opt/sparkPlugin/gpuDiscoveryScript.sh
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=101580m
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -854,6 +864,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.discoveryScript' was user-enforced in the target cluster properties.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -966,6 +978,30 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
       explicitExecutorOverhead = Some("6g"))
 
     assert(recommendations.get("spark.executor.memoryOverhead").contains("6g"))
+  }
+
+  test("Qualification derives a RAPIDS host limit with a bounded overhead reserve") {
+    val enabled = "spark.rapids.memory.host.offHeapLimit.enabled"
+    val size = "spark.rapids.memory.host.offHeapLimit.size"
+    val low = getHostOffHeapLimitMemoryRecommendations(PlatformNames.EMR,
+      offHeapLimitEnabled = false, pySparkMemory = Some("4g"),
+      explicitExecutorOverhead = Some("6144"))
+    low(enabled) shouldBe "true"
+    low(size) shouldBe "5222m"
+
+    val high = getHostOffHeapLimitMemoryRecommendations(PlatformNames.ONPREM,
+      offHeapLimitEnabled = true, explicitExecutorOverhead = Some("64g"), workerMemoryGB = 128L)
+    high(enabled) shouldBe "true"
+    high(size) shouldBe "56g"
+
+    val disabled = getHostOffHeapLimitMemoryRecommendations(PlatformNames.EMR,
+      offHeapLimitEnabled = false, extraEnforced = Map(enabled -> "false"))
+    disabled(enabled) shouldBe "false"
+    disabled should not contain key (size)
+
+    val explicit = getHostOffHeapLimitMemoryRecommendations(PlatformNames.EMR,
+      offHeapLimitEnabled = true, extraEnforced = Map(size -> "7g"))
+    explicit(size) shouldBe "7g"
   }
 
   /**
@@ -1147,6 +1183,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=96g
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -1164,6 +1202,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -1217,6 +1257,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=13926m
           |--conf spark.rapids.memory.pinnedPool.size=7373m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -1234,6 +1276,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should include the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -1295,6 +1339,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.existing.plugin1,com.existing.plugin2
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=13926m
           |--conf spark.rapids.memory.pinnedPool.size=7373m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -1311,6 +1357,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |Comments:
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- ${getEnforcedPropertyComment("spark.plugins")}
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -1640,6 +1688,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=27852m
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=24
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=24
@@ -1659,6 +1709,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -1764,6 +1816,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
             |--conf spark.executor.resource.gpu.amount=1
             |--conf spark.locality.wait=0
             |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+            |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+            |--conf spark.rapids.memory.host.offHeapLimit.size=9747m
             |--conf spark.rapids.memory.pinnedPool.size=3686m
             |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
             |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
@@ -1787,6 +1841,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
             |- ${getExcludedPropertyComment("spark.master")}
             |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
             |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+            |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+            |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
             |- 'spark.rapids.memory.pinnedPool.size' was not set.
             |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
             |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -1857,6 +1913,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.existing.plugin1,com.existing.plugin2
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=13926m
           |--conf spark.rapids.memory.pinnedPool.size=7373m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
@@ -1875,6 +1933,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |Comments:
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- ${getEnforcedPropertyComment("spark.plugins")}
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -1948,6 +2008,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=11140m
           |--conf spark.rapids.memory.pinnedPool.size=4915m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
@@ -1970,6 +2032,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -2122,6 +2186,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=11140m
           |--conf spark.rapids.memory.pinnedPool.size=4915m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
@@ -2147,6 +2213,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -2216,6 +2284,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.executor.resource.gpu.amount=1
           |--conf spark.locality.wait=0
           |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+          |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+          |--conf spark.rapids.memory.host.offHeapLimit.size=11140m
           |--conf spark.rapids.memory.pinnedPool.size=4915m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
@@ -2239,6 +2309,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
           |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
           |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+          |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+          |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
@@ -2511,6 +2583,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
          |--conf spark.executor.resource.gpu.amount=1
          |--conf spark.locality.wait=0
          |--conf spark.plugins=com.nvidia.spark.SQLPlugin
+         |--conf spark.rapids.memory.host.offHeapLimit.enabled=true
+         |--conf spark.rapids.memory.host.offHeapLimit.size=27852m
          |--conf spark.rapids.memory.pinnedPool.size=8g
          |--conf spark.rapids.shuffle.multiThreaded.reader.threads=24
          |--conf spark.rapids.shuffle.multiThreaded.writer.threads=24
@@ -2529,6 +2603,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
          |- 'spark.executor.resource.gpu.amount' should be set to allow Spark to schedule GPU resources.
          |- 'spark.plugins' should be set to the class name required for the cuDF plugin.
          |  Refer to: https://docs.nvidia.com/spark-rapids/user-guide/latest/getting-started/overview.html
+         |- 'spark.rapids.memory.host.offHeapLimit.enabled' was not set.
+         |- 'spark.rapids.memory.host.offHeapLimit.size' was not set.
          |- 'spark.rapids.memory.pinnedPool.size' was not set.
          |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
          |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.

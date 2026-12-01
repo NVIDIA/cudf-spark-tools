@@ -287,7 +287,9 @@ abstract class BaseAutoTunerSuite extends AnyFunSuite with BeforeAndAfterEach
       platformName: String,
       offHeapLimitEnabled: Boolean,
       pySparkMemory: Option[String] = None,
-      explicitExecutorOverhead: Option[String] = None): Map[String, String] = {
+      explicitExecutorOverhead: Option[String] = None,
+      workerMemoryGB: Long = 64L,
+      extraEnforced: Map[String, String] = Map.empty): Map[String, String] = {
     val sourceProps = mutable.LinkedHashMap[String, String](
       "spark.executor.cores" -> "16",
       "spark.executor.instances" -> "2",
@@ -308,10 +310,10 @@ abstract class BaseAutoTunerSuite extends AnyFunSuite with BeforeAndAfterEach
 
     val targetClusterInfo = ToolTestUtils.buildTargetClusterInfo(
       cpuCores = Some(16),
-      memoryGB = Some(64L),
+      memoryGB = Some(workerMemoryGB),
       gpuCount = Some(1),
       gpuDevice = Some(GpuTypes.L4.toString),
-      enforcedSparkProperties = enforcedProps.toMap)
+      enforcedSparkProperties = enforcedProps.toMap ++ extraEnforced)
     val infoProvider = getMockInfoProvider(
       0, Seq(0), Seq(0.0), sourceProps, Some(testSparkVersion))
     val platform = PlatformFactory.createInstance(platformName, Some(targetClusterInfo))

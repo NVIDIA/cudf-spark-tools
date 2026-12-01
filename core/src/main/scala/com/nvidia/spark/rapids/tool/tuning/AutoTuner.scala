@@ -314,7 +314,7 @@ abstract class AutoTuner(
 
   // Check if off-heap limit is enabled - centralized to avoid repeated property lookups
   private lazy val isOffHeapLimitUserEnabled: Boolean = {
-    getBaselineSparkProperty("spark.rapids.memory.host.offHeapLimit.enabled")
+    getBaselineSparkProperty(AutoTuner.RapidsHostLimitEnabled)
       .exists(_.trim.equalsIgnoreCase("true"))
   }
 
@@ -1223,7 +1223,8 @@ abstract class AutoTuner(
     pinnedMem: Option[Long],
     spillMem: Option[Long],
     sparkOffHeapMem: Option[Long],
-    pySparkMem: Option[Long] = None
+    pySparkMem: Option[Long] = None,
+    rapidsHostLimit: Option[RapidsHostLimit] = None
   ) {
     def hasAnyMemorySettings: Boolean = {
       executorMemOverhead.isDefined ||
@@ -1233,11 +1234,18 @@ abstract class AutoTuner(
     }
   }
 
+  private case class RapidsHostLimit(sizeMB: Long, derivedFromOverheadMB: Option[Long] = None)
+
+  private def memorySizeMB(value: String, unit: ByteUnit = ByteUnit.BYTE): Option[Long] = {
+    Try(StringUtils.convertToMB(value, Some(unit))).toOption.filter(_ >= 0)
+  }
+
   private lazy val baselineMemorySettings: MemorySettings = {
     def baseline(key: String): Option[Long] =
       getBaselineSparkProperty(key).map(StringUtils.convertToMB(_, Some(ByteUnit.BYTE)))
     val executorHeap = baseline("spark.executor.memory")
-    val executorMemOverhead = baseline("spark.executor.memoryOverhead")
+    val executorMemOverhead = getBaselineSparkProperty(AutoTuner.ExecutorMemoryOverhead)
+      .map(StringUtils.convertToMB(_, Some(ByteUnit.MiB)))
     val pinnedMem = baseline("spark.rapids.memory.pinnedPool.size")
     val spillMem = baseline("spark.rapids.memory.spillPool.size")
     val sparkOffHeapMem = baseline("spark.memory.offHeap.size")
@@ -1656,7 +1664,7 @@ abstract class AutoTuner(
       // (only for onPrem when offHeapLimit is enabled)
       val hostOffHeapLimitSizeMB = if (useHostOffHeapLimitSizing) {
         val userOffHeapLimitOpt =
-          getBaselineSparkProperty("spark.rapids.memory.host.offHeapLimit.size")
+          getBaselineSparkProperty(AutoTuner.RapidsHostLimitSize)
         if (userOffHeapLimitOpt.isDefined) {
           StringUtils.convertToMB(
             userOffHeapLimitOpt.get,
@@ -1733,13 +1741,69 @@ abstract class AutoTuner(
       val (revisedSettings, rebalanceComment) = applyPySparkMemoryAdjustment(
         baseSettings, protectedHeapFloorMB, protectedOverheadFloorMB)
       // Return the complete layout so the caller can append an atomic recommendation set.
-      Right((revisedSettings, rebalanceComment))
+      val hostLimit = resolveRapidsHostLimit(revisedSettings, totalMemMinusReserved, numExecutorCores)
+      Right((revisedSettings.copy(rapidsHostLimit = hostLimit), rebalanceComment))
     } else {
       // Add a warning comment indicating that the current setup is not optimal
       // and no memory-related tunings are recommended.
       // TODO: For CSPs, we should recommend a different instance type.
       Left(generateInsufficientMemoryComment(executorHeapMB, minOverhead,
         sparkOffHeapMemMB, pySparkMemMB))
+    }
+  }
+
+  /** Bind the RAPIDS host limit to the executor overhead that the tuned job will use. */
+  private def resolveRapidsHostLimit(
+      memory: MemorySettings,
+      totalMemMB: Long,
+      executorCores: Int): Option[RapidsHostLimit] = {
+    import AutoTuner.{ExecutorMemoryOverhead, RapidsHostLimitEnabled, RapidsHostLimitSize}
+
+    val enabled = getPropertyValue(RapidsHostLimitEnabled)
+    if (enabled.exists(!_.trim.equalsIgnoreCase("true")) ||
+        skippedRecommendations.contains(RapidsHostLimitEnabled) ||
+        skippedRecommendations.contains(RapidsHostLimitSize)) {
+      return None
+    }
+    val availableHostMB = totalMemMB - memory.executorHeap.getOrElse(0L) -
+      memory.sparkOffHeapMem.getOrElse(0L) - memory.pySparkMem.getOrElse(
+        platform.getPySparkMemoryMB(getPropertyValue).getOrElse(0L))
+
+    getPropertyValue(RapidsHostLimitSize) match {
+      case Some(size) if enabled.isDefined =>
+        memorySizeMB(size).filter(limit => limit > 0 && limit <= availableHostMB)
+          .map(RapidsHostLimit(_))
+      case Some(_) => None
+      case None if ignoreRecommendation(RapidsHostLimitSize) ||
+          platform.isPropertyPreserved(RapidsHostLimitSize) ||
+          (enabled.isEmpty && platform.isPropertyPreserved(RapidsHostLimitEnabled)) => None
+      case None =>
+        val containerManagerUsesOverhead = sparkMaster.exists(m => m == Yarn || m == Kubernetes)
+        val canRecommendOverhead = !ignoreRecommendation(ExecutorMemoryOverhead) &&
+          !platform.isPropertyPreserved(ExecutorMemoryOverhead)
+        val configuredOverhead = getPropertyValue(ExecutorMemoryOverhead)
+        val overhead = if (containerManagerUsesOverhead && canRecommendOverhead) {
+          memory.executorMemOverhead
+        } else if (skippedRecommendations.contains(ExecutorMemoryOverhead)) {
+          // A managed platform may hide overhead. Only a target-owned setting can establish it.
+          getBaselineSparkProperty(ExecutorMemoryOverhead)
+            .flatMap(memorySizeMB(_, ByteUnit.MiB))
+        } else if (configuredOverhead.isDefined) {
+          configuredOverhead.flatMap(memorySizeMB(_, ByteUnit.MiB))
+        } else if (canRecommendOverhead) {
+          memory.executorMemOverhead
+        } else {
+          None
+        }
+        val taskOverhead = memorySizeMB(
+          getPropertyValue("spark.rapids.memory.host.taskOverhead.size").getOrElse("15m"))
+        for {
+          overheadMB <- overhead if overheadMB > 0 && overheadMB <= availableHostMB
+          taskOverheadMB <- taskOverhead
+          reserveMB = math.min(8192L, (overheadMB * 15 + 99) / 100)
+          limitMB = overheadMB - reserveMB
+          if limitMB > memory.pinnedMem.getOrElse(0L) + taskOverheadMB.toDouble * executorCores
+        } yield RapidsHostLimit(limitMB, Some(overheadMB))
     }
   }
 
@@ -2112,17 +2176,12 @@ abstract class AutoTuner(
               // Enable off-heap memory if we're recommending a size
               appendRecommendation("spark.memory.offHeap.enabled", "true")
 
-              // Calculate host off-heap limit size for onPrem platform only when
-              // offHeapLimit is enabled
-              if (useHostOffHeapLimitSizing) {
-                val hostOffHeapLimitSizeMB = recomMemorySettings.executorMemOverhead.get +
-                  offHeapSizeMB - nonExecutorMemory
-                if (hostOffHeapLimitSizeMB > 0) {
-                  appendRecommendationForMemoryMB("spark.rapids.memory.host.offHeapLimit.size",
-                    s"$hostOffHeapLimitSizeMB")
-                }
-              }
             }
+            recomMemorySettings.rapidsHostLimit.filter(_.derivedFromOverheadMB.isDefined)
+              .foreach { limit =>
+                appendRecommendation(AutoTuner.RapidsHostLimitEnabled, "true")
+                appendRecommendationForMemoryMB(AutoTuner.RapidsHostLimitSize, s"${limit.sizeMB}")
+              }
           case Left(notEnoughMemComment) =>
             // Not enough memory available, add warning comments
             appendComment(notEnoughMemComment)
@@ -3285,6 +3344,9 @@ abstract class AutoTuner(
 }
 
 object AutoTuner {
+  private val ExecutorMemoryOverhead = "spark.executor.memoryOverhead"
+  private val RapidsHostLimitEnabled = "spark.rapids.memory.host.offHeapLimit.enabled"
+  private val RapidsHostLimitSize = "spark.rapids.memory.host.offHeapLimit.size"
   private[tuning] val CACHE_SERIALIZER_PROPERTY = "spark.sql.cache.serializer"
   private[tuning] val OFF_HEAP_PROPERTIES =
     Seq("spark.memory.offHeap.enabled", "spark.memory.offHeap.size")

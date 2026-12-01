@@ -58,11 +58,13 @@ class AppInfoProviderMockTest(val maxInput: Double,
     val shuffleStageInputAnalysis: ShuffleStageInputAnalysis =
       ShuffleStageInputAnalysis.empty(ShuffleInputProvenance.Measured),
     val gpuStageAggMetrics: Seq[StageAggGpuMetricsProfileResult] = Seq.empty,
-    val largestCpuShuffleReadStage: Option[(Long, Long)] = None)
+    val largestCpuShuffleReadStage: Option[(Long, Long)] = None,
+    val parquetFileScanInputP95: Option[Long] = None)
     extends BaseProfilingAppSummaryInfoProvider {
   override def isAppInfoAvailable = true
   override def getMaxFileScanInput: Option[Double] =
     maxFileScanInputOverride.getOrElse(Some(maxInput))
+  override def getParquetFileScanInputP95: Option[Long] = parquetFileScanInputP95
   override def getMeanInput: Double = meanInput
   override def getMeanShuffleRead: Double = meanShuffleRead
   override def getLargestCpuShuffleReadPerExecutor(
@@ -164,14 +166,15 @@ abstract class BaseAutoTunerSuite extends AnyFunSuite with BeforeAndAfterEach
       shuffleStageInputAnalysis: ShuffleStageInputAnalysis =
         ShuffleStageInputAnalysis.empty(ShuffleInputProvenance.Measured),
       gpuStageAggMetrics: Seq[StageAggGpuMetricsProfileResult] = Seq.empty,
-      largestCpuShuffleReadStage: Option[(Long, Long)] = None
+      largestCpuShuffleReadStage: Option[(Long, Long)] = None,
+      parquetFileScanInputP95: Option[Long] = None
   ): AppInfoProviderMockTest = {
     new AppInfoProviderMockTest(maxInput, spilledMetrics, jvmGCFractions, propsFromLog,
       sparkVersion, rapidsJars, distinctLocationPct, redundantReadSize, meanInput, meanShuffleRead,
       shuffleStagesWithPosSpilling, shuffleSkewStages, scanStagesWithGpuOom,
       gpuShuffleStagesWithContainerOom, maxColumnarExchangeDataSizeBytes,
       maxFileScanInputOverride, pySparkMemoryEvidence, hasSqlCache, shuffleStageInputAnalysis,
-      gpuStageAggMetrics, largestCpuShuffleReadStage)
+      gpuStageAggMetrics, largestCpuShuffleReadStage, parquetFileScanInputP95)
   }
 
   /**

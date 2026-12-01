@@ -56,6 +56,7 @@ class AppSummaryInfoBaseProvider extends AppInfoPropertyGetter
   }
   override def getSparkVersion: Option[String] = None
   override def getMaxFileScanInput: Option[Double] = None
+  def getParquetFileScanInputP95: Option[Long] = None
   override def getMeanInput: Double = 0.0
   override def getMeanShuffleRead: Double = 0.0
   /** Stage ID and estimated bytes of the largest CPU shuffle read per target executor. */

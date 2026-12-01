@@ -117,6 +117,27 @@ class QualAppSummaryInfoProvider(
       dsInfo, rawAggMetrics.stageAggs, planGraphForSqlVersion)
   }
 
+  override lazy val getParquetFileScanInputP95: Option[Long] = {
+    val finalScans = dsInfo.filter(_.fromFinalPlan)
+    if (finalScans.isEmpty || finalScans.exists(scan => !scan.format.equalsIgnoreCase("parquet")) ||
+        appInfo.stageManager.getFailedStages.nonEmpty) {
+      None
+    } else {
+      val inputSizes = FileScanInputMetrics.candidateStageIds(finalScans, planGraphForSqlVersion)
+        .iterator.flatMap { stage =>
+          appInfo.taskManager.getAllTasksStageAttempt(stage.toInt).iterator
+            .filter(task => task.successful && !task.speculative && task.input_bytesRead > 0)
+            .map(_.input_bytesRead)
+        }.toArray
+      if (inputSizes.length >= 20) {
+        java.util.Arrays.sort(inputSizes)
+        Some(inputSizes(math.ceil(inputSizes.length * 0.95).toInt - 1))
+      } else {
+        None
+      }
+    }
+  }
+
   // Rapids Jar will be empty since CPU event logs are used here
   override def getRapidsJars: Seq[String] = {
     Seq.empty

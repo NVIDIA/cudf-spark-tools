@@ -295,6 +295,20 @@ tuningDefinitions:
     confType:
       name: byte
       defaultUnit: Byte
+  - label: spark.rapids.shuffle.mode
+    description: Mode used by the RAPIDS Shuffle Manager.
+    enabled: true
+    level: cluster
+    category: tuning
+    confType:
+      name: string
+  - label: spark.rapids.shuffle.multithreaded.skipMerge
+    description: Serve partial shuffle files directly in multithreaded shuffle mode.
+    enabled: true
+    level: cluster
+    category: tuning
+    confType:
+      name: boolean
   - label: spark.rapids.shuffle.multiThreaded.maxBytesInFlight
     description: >-
       This property controls the amount of bytes we allow in flight per Spark task.

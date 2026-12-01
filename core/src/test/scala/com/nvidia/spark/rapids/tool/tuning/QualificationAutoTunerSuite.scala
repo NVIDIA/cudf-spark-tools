@@ -45,6 +45,10 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
   val qualLogDir: String = ToolTestUtils.getTestResourcePath("spark-events-qualification")
   val autoTunerHelper: AutoTunerHelper = QualificationAutoTunerHelper
 
+  private val skipMergeConnectionsComment =
+    "'spark.shuffle.io.numConnectionsPerPeer' is set to 4 for RAPIDS multithreaded " +
+      "skipMerge with a configured host memory limit."
+
   /**
    * Default Spark properties to be used when building the Qualification AutoTuner
    */
@@ -99,20 +103,20 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     val aqeInitial = "spark.sql.adaptive.coalescePartitions.initialPartitionNum"
     val defaults = Map(
       "spark.executor.instances" -> "2",
-      hostLimitEnabled -> "true",
-      "spark.rapids.shuffle.mode" -> "MULTITHREADED",
-      skipMerge -> "true")
+      hostLimitEnabled -> "true")
     def qualify(shuffleGiB: Option[Long], overrides: Map[String, String] = Map.empty,
         excluded: List[String] = Nil, platformName: String = PlatformNames.ONPREM,
         omitHostEnabled: Boolean = false,
         parquetP95: Option[Long] = None,
-        sourcePartitions: Int = 1000): (Map[String, String], String) = {
+        sourcePartitions: Int = 1000,
+        sourceSkipMerge: Option[String] = None): (Map[String, String], String) = {
       val props = mutable.LinkedHashMap(
         "spark.executor.cores" -> "4",
         "spark.executor.instances" -> "84",
         "spark.executor.memory" -> "16g",
         "spark.sql.files.maxPartitionBytes" -> "128m",
         shufflePartitions -> sourcePartitions.toString)
+      sourceSkipMerge.foreach(value => props(skipMerge) = value)
       val peak = if (parquetP95.isDefined) 107.0 * 1024 * 1024 else 0.0
       val info = getMockInfoProvider(peak, Seq(0L), Seq(0.0), props, Some(testSparkVersion),
         largestCpuShuffleReadStage = shuffleGiB.map(n => (1032L, n * 1024 * 1024 * 1024)),
@@ -130,10 +134,21 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     }
 
     val (recommended, comments) = qualify(Some(74L))
+    recommended(skipMerge) shouldBe "true"
     recommended(pinned) shouldBe "16g"
     recommended(hostLimit) shouldBe "56g"
     recommended(connections) shouldBe "4"
     comments should include("CPU shuffle stage 1032")
+
+    qualify(None)._1(skipMerge) shouldBe "true"
+    qualify(Some(74L), Map(skipMerge -> "false"))._1(skipMerge) shouldBe "false"
+    qualify(Some(74L), sourceSkipMerge = Some("false"))._1(skipMerge) shouldBe "false"
+    qualify(Some(74L), Map("spark.rapids.shuffle.mode" -> "UCX"))._1.get(skipMerge) shouldBe None
+    qualify(Some(74L), Map("spark.shuffle.service.enabled" -> "true"))._1
+      .get(skipMerge) shouldBe None
+    qualify(Some(74L), Map("spark.shuffle.manager" -> "sort"))._1.get(skipMerge) shouldBe None
+    qualify(Some(74L), Map(hostLimitEnabled -> "false"))._1.get(skipMerge) shouldBe None
+    qualify(Some(74L), excluded = List(skipMerge))._1.get(skipMerge) shouldBe None
 
     val explicit = qualify(Some(74L), Map(hostLimit -> "59g"))._1
     explicit(hostLimit) shouldBe "59g"
@@ -186,6 +201,7 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
         omitHostEnabled = true)._1
       cloud(hostLimitEnabled) shouldBe "true"
       cloud(hostLimit) shouldBe "13926m"
+      cloud(skipMerge) shouldBe "true"
       cloud(connections) shouldBe "4"
       cloud(pinned) shouldBe "4g"
     }
@@ -802,10 +818,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=6
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=20
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -822,9 +840,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -950,10 +971,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=20
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -971,9 +994,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -1290,10 +1316,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=20
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -1309,9 +1337,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -1364,10 +1395,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=7373m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=20
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -1383,9 +1416,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -1446,10 +1482,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=7373m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=20
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -1464,9 +1502,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -1795,10 +1836,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=8g
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=24
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=24
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=4
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=32
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -1816,9 +1859,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -2020,10 +2066,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=7373m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=20
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=20
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=20
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=400
@@ -2040,9 +2088,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -2115,11 +2166,13 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=4915m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.format.parquet.multithreaded.combine.waitTime=1000
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=80
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -2139,10 +2192,13 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.format.parquet.multithreaded.combine.waitTime' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -2293,11 +2349,13 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=4915m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.format.parquet.multithreaded.combine.waitTime=1000
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=80
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -2320,10 +2378,13 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.format.parquet.multithreaded.combine.waitTime' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -2391,11 +2452,13 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |--conf spark.rapids.memory.pinnedPool.size=4915m
           |--conf spark.rapids.shuffle.multiThreaded.reader.threads=28
           |--conf spark.rapids.shuffle.multiThreaded.writer.threads=28
+          |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
           |--conf spark.rapids.sql.batchSizeBytes=1g
           |--conf spark.rapids.sql.concurrentGpuTasks=3
           |--conf spark.rapids.sql.enabled=true
           |--conf spark.rapids.sql.format.parquet.multithreaded.combine.waitTime=1000
           |--conf spark.rapids.sql.multiThreadedRead.numThreads=80
+          |--conf spark.shuffle.io.numConnectionsPerPeer=4
           |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
           |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
           |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -2416,10 +2479,13 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
           |- 'spark.rapids.memory.pinnedPool.size' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
           |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+          |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
           |- 'spark.rapids.sql.batchSizeBytes' was not set.
           |- 'spark.rapids.sql.enabled' was not set.
           |- 'spark.rapids.sql.format.parquet.multithreaded.combine.waitTime' was not set.
           |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+          |- $skipMergeConnectionsComment
+          |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
           |- $shuffleManagerCommentForQualification
           |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
           |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.
@@ -2690,10 +2756,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
          |--conf spark.rapids.memory.pinnedPool.size=8g
          |--conf spark.rapids.shuffle.multiThreaded.reader.threads=24
          |--conf spark.rapids.shuffle.multiThreaded.writer.threads=24
+         |--conf spark.rapids.shuffle.multithreaded.skipMerge=true
          |--conf spark.rapids.sql.batchSizeBytes=1g
          |--conf spark.rapids.sql.concurrentGpuTasks=3
          |--conf spark.rapids.sql.enabled=true
          |--conf spark.rapids.sql.multiThreadedRead.numThreads=32
+         |--conf spark.shuffle.io.numConnectionsPerPeer=4
          |--conf spark.sql.adaptive.advisoryPartitionSizeInBytes=128m
          |--conf spark.sql.adaptive.autoBroadcastJoinThreshold=[FILL_IN_VALUE]
          |--conf spark.sql.adaptive.coalescePartitions.initialPartitionNum=200
@@ -2710,9 +2778,12 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
          |- 'spark.rapids.memory.pinnedPool.size' was not set.
          |- 'spark.rapids.shuffle.multiThreaded.reader.threads' was not set.
          |- 'spark.rapids.shuffle.multiThreaded.writer.threads' was not set.
+         |- 'spark.rapids.shuffle.multithreaded.skipMerge' was not set.
          |- 'spark.rapids.sql.batchSizeBytes' was not set.
          |- 'spark.rapids.sql.enabled' was not set.
          |- 'spark.rapids.sql.multiThreadedRead.numThreads' was not set.
+         |- $skipMergeConnectionsComment
+         |- 'spark.shuffle.io.numConnectionsPerPeer' was not set.
          |- 'spark.shuffle.manager' is not recommended because the Spark version on the GPU cluster is unknown during Qualification.
          |- 'spark.sql.adaptive.advisoryPartitionSizeInBytes' was not set.
          |- 'spark.sql.adaptive.autoBroadcastJoinThreshold' was not set.

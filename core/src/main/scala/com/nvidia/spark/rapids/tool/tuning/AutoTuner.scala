@@ -1742,9 +1742,7 @@ abstract class AutoTuner(
         baseSettings, protectedHeapFloorMB, protectedOverheadFloorMB)
       // Return the complete layout so the caller can append an atomic recommendation set.
       val hostLimit = resolveRapidsHostLimit(revisedSettings, totalMemMinusReserved, numExecutorCores)
-      val adjustedSettings = qualifySkipMergeHostMemory(
-        revisedSettings.copy(rapidsHostLimit = hostLimit), numExecutorCores)
-      Right((adjustedSettings, rebalanceComment))
+      Right((revisedSettings.copy(rapidsHostLimit = hostLimit), rebalanceComment))
     } else {
       // Add a warning comment indicating that the current setup is not optimal
       // and no memory-related tunings are recommended.
@@ -1809,17 +1807,29 @@ abstract class AutoTuner(
     }
   }
 
-  private def targetUsesSkipMergeShuffle: Boolean = {
-    getBaselineSparkProperty("spark.rapids.shuffle.mode")
-      .exists(_.trim.equalsIgnoreCase("MULTITHREADED")) &&
-      getBaselineSparkProperty("spark.rapids.shuffle.multithreaded.skipMerge")
-        .exists(_.trim.equalsIgnoreCase("true")) &&
-      getBaselineSparkProperty("spark.shuffle.manager")
+  private def targetSupportsSkipMergeShuffle: Boolean = {
+    getPropertyValue("spark.rapids.shuffle.mode")
+      .forall(_.trim.equalsIgnoreCase("MULTITHREADED")) &&
+      getPropertyValue("spark.shuffle.manager")
         .forall(_.trim.endsWith(".RapidsShuffleManager")) &&
       getPropertyValue("spark.rapids.sql.enabled").forall(_.trim.equalsIgnoreCase("true")) &&
       getPropertyValue("spark.shuffle.service.enabled").forall(_.trim.equalsIgnoreCase("false")) &&
-      !skippedRecommendations.contains("spark.rapids.shuffle.mode") &&
-      !skippedRecommendations.contains("spark.rapids.shuffle.multithreaded.skipMerge")
+      !skippedRecommendations.contains("spark.rapids.shuffle.mode")
+  }
+
+  private def targetUsesSkipMergeShuffle: Boolean = {
+    val key = AutoTuner.RapidsSkipMerge
+    targetSupportsSkipMergeShuffle && !skippedRecommendations.contains(key) &&
+      getPropertyValue(key).exists(_.trim.equalsIgnoreCase("true"))
+  }
+
+  private def recommendQualificationSkipMerge(memory: MemorySettings): Unit = {
+    val key = AutoTuner.RapidsSkipMerge
+    if (autoTunerHelper == QualificationAutoTunerHelper && memory.rapidsHostLimit.isDefined &&
+        targetSupportsSkipMergeShuffle && getPropertyValue(key).isEmpty &&
+        !ignoreRecommendation(key) && !platform.isPropertyPreserved(key)) {
+      appendRecommendation(key, "true")
+    }
   }
 
   private def configuredRapidsHostLimitMB: Option[Long] = {
@@ -2234,7 +2244,9 @@ abstract class AutoTuner(
         val executorHeapInMB = calcInitialExecutorHeapInMB(availableMemPerExecExpr, execCores)
         val executorHeapExpr = () => executorHeapInMB
         calcOverallMemory(executorHeapExpr, execCores, availableMemPerExecExpr) match {
-          case Right((recomMemorySettings: MemorySettings, rebalanceComment)) =>
+          case Right((memory, rebalanceComment)) =>
+            recommendQualificationSkipMerge(memory)
+            val recomMemorySettings = qualifySkipMergeHostMemory(memory, execCores)
             // Sufficient memory available, proceed with recommendations
             rebalanceComment.foreach(appendComment)
             appendRecommendationForMemoryMB("spark.rapids.memory.pinnedPool.size",
@@ -3564,6 +3576,7 @@ object AutoTuner {
   private val ExecutorMemoryOverhead = "spark.executor.memoryOverhead"
   private val RapidsHostLimitEnabled = "spark.rapids.memory.host.offHeapLimit.enabled"
   private val RapidsHostLimitSize = "spark.rapids.memory.host.offHeapLimit.size"
+  private val RapidsSkipMerge = "spark.rapids.shuffle.multithreaded.skipMerge"
   private val RapidsPinnedPoolSize = "spark.rapids.memory.pinnedPool.size"
   private[tuning] val CACHE_SERIALIZER_PROPERTY = "spark.sql.cache.serializer"
   private[tuning] val OFF_HEAP_PROPERTIES =

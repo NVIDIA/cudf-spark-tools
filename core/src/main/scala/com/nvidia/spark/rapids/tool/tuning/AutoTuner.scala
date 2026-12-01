@@ -1742,7 +1742,9 @@ abstract class AutoTuner(
         baseSettings, protectedHeapFloorMB, protectedOverheadFloorMB)
       // Return the complete layout so the caller can append an atomic recommendation set.
       val hostLimit = resolveRapidsHostLimit(revisedSettings, totalMemMinusReserved, numExecutorCores)
-      Right((revisedSettings.copy(rapidsHostLimit = hostLimit), rebalanceComment))
+      val adjustedSettings = qualifySkipMergeHostMemory(
+        revisedSettings.copy(rapidsHostLimit = hostLimit), numExecutorCores)
+      Right((adjustedSettings, rebalanceComment))
     } else {
       // Add a warning comment indicating that the current setup is not optimal
       // and no memory-related tunings are recommended.
@@ -1805,6 +1807,76 @@ abstract class AutoTuner(
           if limitMB > memory.pinnedMem.getOrElse(0L) + taskOverheadMB.toDouble * executorCores
         } yield RapidsHostLimit(limitMB, Some(overheadMB))
     }
+  }
+
+  /** Reduce the first GPU run's pinned pool when CPU shuffle indicates pageable pressure. */
+  private def qualifySkipMergeHostMemory(
+      memory: MemorySettings,
+      executorCores: Int): MemorySettings = {
+    import AutoTuner.RapidsPinnedPoolSize
+
+    val eligibleTarget = autoTunerHelper == QualificationAutoTunerHelper &&
+      memory.rapidsHostLimit.isDefined &&
+      getBaselineSparkProperty("spark.rapids.shuffle.mode")
+        .exists(_.trim.equalsIgnoreCase("MULTITHREADED")) &&
+      getBaselineSparkProperty("spark.rapids.shuffle.multithreaded.skipMerge")
+        .exists(_.trim.equalsIgnoreCase("true")) &&
+      getBaselineSparkProperty("spark.shuffle.manager")
+        .forall(_.trim.endsWith(".RapidsShuffleManager")) &&
+      getPropertyValue("spark.rapids.sql.enabled").forall(_.trim.equalsIgnoreCase("true")) &&
+      getPropertyValue("spark.shuffle.service.enabled").forall(_.trim.equalsIgnoreCase("false")) &&
+      getPropertyValue("spark.dynamicAllocation.enabled")
+        .forall(_.trim.equalsIgnoreCase("false")) &&
+      !ignoreRecommendation(RapidsPinnedPoolSize) &&
+      !platform.isPropertyPreserved(RapidsPinnedPoolSize) &&
+      !skippedRecommendations.contains("spark.rapids.shuffle.mode") &&
+      !skippedRecommendations.contains("spark.rapids.shuffle.multithreaded.skipMerge")
+    if (!eligibleTarget) {
+      return memory
+    }
+
+    val targetExecutors = getBaselineSparkProperty("spark.executor.instances") match {
+      case Some(count) => Try(count.trim.toInt).toOption
+      case None if !skippedRecommendations.contains("spark.executor.instances") =>
+        platform.recommendedClusterInfo.map(_.numExecutors)
+      case None => None
+    }
+    val taskOverheadMB = memorySizeMB(getPropertyValue("spark.rapids.memory.host.taskOverhead.size")
+      .getOrElse("15m"))
+    val filePartitionMB = memorySizeMB(getPropertyValue("spark.sql.files.maxPartitionBytes")
+      .getOrElse("128m"))
+    val taskCpus = Try(getPropertyValue("spark.task.cpus").getOrElse("1").trim.toInt).toOption
+    val candidate = for {
+      hostLimit <- memory.rapidsHostLimit
+      limit = hostLimit.sizeMB
+      overhead <- taskOverheadMB
+      filePartition <- filePartitionMB if filePartition > 0
+      pinned <- memory.pinnedMem if pinned > 0 && pinned < limit
+      executors <- targetExecutors if executors > 0
+      cpus <- taskCpus if cpus > 0 && cpus <= executorCores
+      slots = executorCores / cpus
+      // The per-executor share is a pressure signal, not an estimate of peak resident memory.
+      pageableMB = limit.toDouble - pinned - overhead.toDouble * executorCores
+      if pageableMB > 0
+      (stageId, shuffleBytes) <-
+        appInfoProvider.getLargestCpuShuffleReadPerExecutor(executors, slots)
+      shuffleShareMB = shuffleBytes / (1024 * 1024)
+      if shuffleShareMB >= pageableMB
+      // Keep two file partitions per Spark task slot for input and prefetch. Round the
+      // half-size candidate up to whole GiB so the initial reduction remains conservative.
+      pinnedFloorMB = 2.0 * filePartition * slots
+      smallerPinned = math.max(math.ceil(pinned / 2048.0) * 1024, pinnedFloorMB).toLong
+      if smallerPinned < pinned
+    } yield (stageId, limit, smallerPinned)
+
+    candidate.map { case (stageId, limit, pinned) =>
+      appendComment(RapidsPinnedPoolSize,
+        s"is reduced to ${pinned}m for the first GPU run with skipMerge. CPU shuffle " +
+          s"stage $stageId indicates pressure on the non-pinned budget at a ${limit}m " +
+          "host limit. Run with the RAPIDS Shuffle Manager and validate GPU spill and " +
+          "transfer metrics.")
+      memory.copy(pinnedMem = Some(pinned))
+    }.getOrElse(memory)
   }
 
   private def configureShuffleReaderWriterNumThreads(numExecutorCores: Int): Unit = {
@@ -2175,7 +2247,6 @@ abstract class AutoTuner(
               appendRecommendationForMemoryMB("spark.memory.offHeap.size", s"$offHeapSizeMB")
               // Enable off-heap memory if we're recommending a size
               appendRecommendation("spark.memory.offHeap.enabled", "true")
-
             }
             recomMemorySettings.rapidsHostLimit.filter(_.derivedFromOverheadMB.isDefined)
               .foreach { limit =>
@@ -3347,6 +3418,7 @@ object AutoTuner {
   private val ExecutorMemoryOverhead = "spark.executor.memoryOverhead"
   private val RapidsHostLimitEnabled = "spark.rapids.memory.host.offHeapLimit.enabled"
   private val RapidsHostLimitSize = "spark.rapids.memory.host.offHeapLimit.size"
+  private val RapidsPinnedPoolSize = "spark.rapids.memory.pinnedPool.size"
   private[tuning] val CACHE_SERIALIZER_PROPERTY = "spark.sql.cache.serializer"
   private[tuning] val OFF_HEAP_PROPERTIES =
     Seq("spark.memory.offHeap.enabled", "spark.memory.offHeap.size")

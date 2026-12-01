@@ -89,6 +89,67 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
       Some("com.nvidia.spark.ParquetCachedBatchSerializer")
   }
 
+  test("Qualification reduces pinned memory only for a budgeted heavy skipMerge shuffle") {
+    val pinned = "spark.rapids.memory.pinnedPool.size"
+    val hostLimit = "spark.rapids.memory.host.offHeapLimit.size"
+    val hostLimitEnabled = "spark.rapids.memory.host.offHeapLimit.enabled"
+    val skipMerge = "spark.rapids.shuffle.multithreaded.skipMerge"
+    val defaults = Map(
+      "spark.executor.instances" -> "2",
+      hostLimitEnabled -> "true",
+      "spark.rapids.shuffle.mode" -> "MULTITHREADED",
+      skipMerge -> "true")
+    def qualify(shuffleGiB: Option[Long], overrides: Map[String, String] = Map.empty,
+        excluded: List[String] = Nil, platformName: String = PlatformNames.ONPREM,
+        omitHostEnabled: Boolean = false): (Map[String, String], String) = {
+      val props = mutable.LinkedHashMap(
+        "spark.executor.cores" -> "4",
+        "spark.executor.instances" -> "84",
+        "spark.executor.memory" -> "16g",
+        "spark.sql.files.maxPartitionBytes" -> "128m")
+      val info = getMockInfoProvider(0, Seq(0L), Seq(0.0), props, Some(testSparkVersion),
+        largestCpuShuffleReadStage = shuffleGiB.map(n => (1032L, n * 1024 * 1024 * 1024)))
+      val enforced = if (omitHostEnabled) defaults - hostLimitEnabled else defaults
+      val target = ToolTestUtils.buildTargetClusterInfo(cpuCores = Some(32), memoryGB = Some(128L),
+        gpuCount = Some(1), gpuDevice = Some("l20"), enforcedSparkProperties = enforced ++ overrides,
+        excludeSparkProperties = excluded)
+      val platform = PlatformFactory.createInstance(platformName, Some(target))
+      configureEventLogClusterInfoForTest(platform, numCores = 4, numWorkers = 1,
+        gpuCount = 1, sparkProperties = props.toMap)
+      val (values, comments) = buildAutoTunerForTests(info, platform).getRecommendedProperties()
+      (values.map(p => p.name -> p.getTuneValue()).toMap, comments.map(_.comment).mkString("\n"))
+    }
+
+    val (recommended, comments) = qualify(Some(74L))
+    recommended(pinned) shouldBe "16g"
+    recommended(hostLimit) shouldBe "56g"
+    comments should include("CPU shuffle stage 1032")
+
+    val explicit = qualify(Some(74L), Map(hostLimit -> "59g"))._1
+    explicit(hostLimit) shouldBe "59g"
+    explicit(pinned) shouldBe "15g"
+
+    qualify(None)._1(pinned) shouldBe "32g"
+    qualify(Some(8L))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map(skipMerge -> "false"))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map("spark.shuffle.service.enabled" -> "true"))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map("spark.dynamicAllocation.enabled" -> "true"))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map("spark.shuffle.manager" -> "sort"))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map("spark.sql.files.maxPartitionBytes" -> "600m"))._1(pinned) shouldBe "32g"
+    qualify(Some(74L), Map(pinned -> "40g"))._1(pinned) shouldBe "40g"
+    qualify(Some(74L), excluded = List(hostLimit))._1(pinned) shouldBe "32g"
+
+    val cloudOverrides = Map("spark.executor.cores" -> "16",
+      "spark.executor.memoryOverhead" -> "16g", "spark.sql.files.maxPartitionBytes" -> "64m")
+    Seq(PlatformNames.EMR, PlatformNames.DATAPROC_GKE).foreach { platformName =>
+      val cloud = qualify(Some(74L), cloudOverrides, platformName = platformName,
+        omitHostEnabled = true)._1
+      cloud(hostLimitEnabled) shouldBe "true"
+      cloud(hostLimit) shouldBe "13926m"
+      cloud(pinned) shouldBe "4g"
+    }
+  }
+
   test("Qualification preserves a custom cache serializer with an advisory") {
     val customSerializer = "example.ExistingCachedBatchSerializer"
     val logEventsProps =

@@ -57,13 +57,18 @@ class AppInfoProviderMockTest(val maxInput: Double,
     val hasSqlCache: Boolean = false,
     val shuffleStageInputAnalysis: ShuffleStageInputAnalysis =
       ShuffleStageInputAnalysis.empty(ShuffleInputProvenance.Measured),
-    val gpuStageAggMetrics: Seq[StageAggGpuMetricsProfileResult] = Seq.empty)
+    val gpuStageAggMetrics: Seq[StageAggGpuMetricsProfileResult] = Seq.empty,
+    val largestCpuShuffleReadStage: Option[(Long, Long)] = None)
     extends BaseProfilingAppSummaryInfoProvider {
   override def isAppInfoAvailable = true
   override def getMaxFileScanInput: Option[Double] =
     maxFileScanInputOverride.getOrElse(Some(maxInput))
   override def getMeanInput: Double = meanInput
   override def getMeanShuffleRead: Double = meanShuffleRead
+  override def getLargestCpuShuffleReadPerExecutor(
+      targetExecutors: Int, executorTaskSlots: Int): Option[(Long, Double)] = {
+    largestCpuShuffleReadStage.map { case (id, bytes) => (id, bytes.toDouble / targetExecutors) }
+  }
   override def getSpilledMetrics: Seq[Long] = spilledMetrics
   override def getJvmGCFractions: Seq[Double] = jvmGCFractions
   override def getAllProperties: Map[String, String] = propsFromLog.toMap
@@ -158,14 +163,15 @@ abstract class BaseAutoTunerSuite extends AnyFunSuite with BeforeAndAfterEach
       hasSqlCache: Boolean = false,
       shuffleStageInputAnalysis: ShuffleStageInputAnalysis =
         ShuffleStageInputAnalysis.empty(ShuffleInputProvenance.Measured),
-      gpuStageAggMetrics: Seq[StageAggGpuMetricsProfileResult] = Seq.empty
+      gpuStageAggMetrics: Seq[StageAggGpuMetricsProfileResult] = Seq.empty,
+      largestCpuShuffleReadStage: Option[(Long, Long)] = None
   ): AppInfoProviderMockTest = {
     new AppInfoProviderMockTest(maxInput, spilledMetrics, jvmGCFractions, propsFromLog,
       sparkVersion, rapidsJars, distinctLocationPct, redundantReadSize, meanInput, meanShuffleRead,
       shuffleStagesWithPosSpilling, shuffleSkewStages, scanStagesWithGpuOom,
       gpuShuffleStagesWithContainerOom, maxColumnarExchangeDataSizeBytes,
       maxFileScanInputOverride, pySparkMemoryEvidence, hasSqlCache, shuffleStageInputAnalysis,
-      gpuStageAggMetrics)
+      gpuStageAggMetrics, largestCpuShuffleReadStage)
   }
 
   /**

@@ -2888,6 +2888,74 @@ abstract class AutoTuner(
       .flatMap(value => Try(value.trim.toInt).toOption)
   }
 
+  private def recommendQualificationAqeInitialPartitions(): Unit = {
+    val key = "spark.sql.adaptive.coalescePartitions.initialPartitionNum"
+    if (autoTunerHelper != QualificationAutoTunerHelper || !aqePartitionProperty.contains(key) ||
+        ignoreRecommendation(key) || platform.isPropertyPreserved(key) ||
+        isDatabricksAutoOptimizeShuffleActive) {
+      return
+    }
+    val instancesKey = "spark.executor.instances"
+    val maxExecutorsKey = "spark.dynamicAllocation.maxExecutors"
+    val gpuAmountKey = SparkTaskSlotModel.Properties.ExecutorGpuAmount
+    val concurrencyKey = GpuBatchAndConcurrencyKeys.ConcurrentGpuTasks
+    val dynamic = getPropertyValue("spark.dynamicAllocation.enabled").getOrElse("false").trim
+    val dynamicAllocation = Try(dynamic.toLowerCase(java.util.Locale.ROOT).toBoolean).toOption
+    for {
+      cluster <- platform.recommendedClusterInfo
+      usesDynamicAllocation <- dynamicAllocation
+      executorKey = if (usesDynamicAllocation) maxExecutorsKey else instancesKey
+      if !skippedRecommendations.contains(executorKey) &&
+        !skippedRecommendations.contains(gpuAmountKey) &&
+        !skippedRecommendations.contains(concurrencyKey)
+      executors <- if (usesDynamicAllocation) {
+        recommendedIntValue(executorKey)
+      } else {
+        recommendedIntValue(executorKey).orElse(Some(cluster.numExecutors))
+      }
+      if executors > 0
+      gpuAmount <- Try(getPropertyValue(gpuAmountKey).getOrElse("1").trim.toDouble).toOption
+      if gpuAmount > 0 && !gpuAmount.isInfinite
+      concurrency <- Try(getPropertyValue(concurrencyKey).getOrElse("2").trim.toInt).toOption
+      if concurrency > 0
+      slots = math.ceil(executors * gpuAmount) * concurrency
+      if slots <= Int.MaxValue
+      current <- Try(getPropertyValue(key)
+        .orElse(getPropertyValue("spark.sql.shuffle.partitions"))
+        .getOrElse(configProvider.getEntry("SHUFFLE_PARTITIONS").getDefault).trim.toInt).toOption
+      if current < slots ||
+        (current > slots && !usesDynamicAllocation &&
+          qualificationShuffleFitsPageableBudget(executors, cluster.coresPerExecutor))
+    } {
+      appendRecommendation(key, slots.toInt)
+      appendComment(key,
+        s"is set to ${slots.toInt} for one wave of concurrent GPU tasks on the target cluster.")
+    }
+  }
+
+  private def qualificationShuffleFitsPageableBudget(
+      executors: Int,
+      executorCores: Int): Boolean = {
+    if (!targetUsesSkipMergeShuffle || applicationHadOom ||
+        shufflePartitionUpwardReasons.nonEmpty ||
+        appInfoProvider.getShuffleStagesWithPosSpilling.nonEmpty) {
+      return false
+    }
+    val fits = for {
+      limit <- configuredRapidsHostLimitMB
+      pinned <- getPropertyValue(AutoTuner.RapidsPinnedPoolSize).flatMap(memorySizeMB(_))
+      overhead <- memorySizeMB(
+        getPropertyValue("spark.rapids.memory.host.taskOverhead.size").getOrElse("15m"))
+      cpus <- Try(getPropertyValue("spark.task.cpus").getOrElse("1").trim.toInt).toOption
+      if cpus > 0 && cpus <= executorCores
+      pageableMB = limit.toDouble - pinned - overhead.toDouble * executorCores
+      if pageableMB > 0
+      (_, shuffleBytes) <- appInfoProvider
+        .getLargestCpuShuffleReadPerExecutor(executors, executorCores / cpus)
+    } yield shuffleBytes <= pageableMB * 1024 * 1024
+    fits.contains(true)
+  }
+
   /**
    * Stand-in used when the pass is off or misconfigured, so no analysis has to be built. The
    * policy short-circuits on the config before it reads any of this.
@@ -3264,9 +3332,9 @@ abstract class AutoTuner(
       calculateClusterLevelRecommendations()
       recommendQualificationParquetSplit()
       recommendQualificationShuffleConnections()
-      // Final downward-only pass. It runs last so that it sees the effective normal shuffle
-      // partition recommendation, and it can only lower that value, never raise it.
+      // Evaluate the optional coordinated reduction before setting the GPU wave size.
       recommendDownwardShufflePartitions()
+      recommendQualificationAqeInitialPartitions()
 
       // Add all platform specific recommendations
       platform.platformSpecificRecommendations.collect {

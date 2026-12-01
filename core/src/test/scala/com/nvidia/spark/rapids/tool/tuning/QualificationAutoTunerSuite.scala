@@ -95,6 +95,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     val hostLimitEnabled = "spark.rapids.memory.host.offHeapLimit.enabled"
     val skipMerge = "spark.rapids.shuffle.multithreaded.skipMerge"
     val connections = "spark.shuffle.io.numConnectionsPerPeer"
+    val shufflePartitions = "spark.sql.shuffle.partitions"
+    val aqeInitial = "spark.sql.adaptive.coalescePartitions.initialPartitionNum"
     val defaults = Map(
       "spark.executor.instances" -> "2",
       hostLimitEnabled -> "true",
@@ -103,12 +105,14 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     def qualify(shuffleGiB: Option[Long], overrides: Map[String, String] = Map.empty,
         excluded: List[String] = Nil, platformName: String = PlatformNames.ONPREM,
         omitHostEnabled: Boolean = false,
-        parquetP95: Option[Long] = None): (Map[String, String], String) = {
+        parquetP95: Option[Long] = None,
+        sourcePartitions: Int = 1000): (Map[String, String], String) = {
       val props = mutable.LinkedHashMap(
         "spark.executor.cores" -> "4",
         "spark.executor.instances" -> "84",
         "spark.executor.memory" -> "16g",
-        "spark.sql.files.maxPartitionBytes" -> "128m")
+        "spark.sql.files.maxPartitionBytes" -> "128m",
+        shufflePartitions -> sourcePartitions.toString)
       val peak = if (parquetP95.isDefined) 107.0 * 1024 * 1024 else 0.0
       val info = getMockInfoProvider(peak, Seq(0L), Seq(0.0), props, Some(testSparkVersion),
         largestCpuShuffleReadStage = shuffleGiB.map(n => (1032L, n * 1024 * 1024 * 1024)),
@@ -120,7 +124,8 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
       val platform = PlatformFactory.createInstance(platformName, Some(target))
       configureEventLogClusterInfoForTest(platform, numCores = 4, numWorkers = 1,
         gpuCount = 1, sparkProperties = props.toMap)
-      val (values, comments) = buildAutoTunerForTests(info, platform).getRecommendedProperties()
+      val (values, comments) = buildAutoTunerForTests(info, platform)
+        .getRecommendedProperties(showOnlyUpdatedProps = false)
       (values.map(p => p.name -> p.getTuneValue()).toMap, comments.map(_.comment).mkString("\n"))
     }
 
@@ -151,6 +156,19 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
       .get(connections) shouldBe None
     qualify(Some(74L), excluded = List(hostLimit))._1.get(connections) shouldBe None
     qualify(Some(74L), excluded = List(connections))._1.get(connections) shouldBe None
+
+    recommended(aqeInitial) shouldBe "8"
+    recommended(shufflePartitions) shouldBe "1000"
+    qualify(None)._1.get(aqeInitial) should not contain "8"
+    qualify(Some(100L))._1.get(aqeInitial) should not contain "8"
+    qualify(Some(74L), Map(aqeInitial -> "15"))._1(aqeInitial) shouldBe "15"
+    qualify(Some(74L), Map("spark.dynamicAllocation.enabled" -> "true"))._1
+      .get(aqeInitial) should not contain "8"
+    qualify(Some(74L), Map("spark.sql.adaptive.coalescePartitions.enabled" -> "false"))._1
+      .get(aqeInitial) shouldBe None
+    val lowPartitions = qualify(None, Map(skipMerge -> "false"), sourcePartitions = 4)._1
+    lowPartitions(aqeInitial) shouldBe "8"
+    lowPartitions(shufflePartitions) shouldBe "4"
 
     val fileSplit = "spark.sql.files.maxPartitionBytes"
     val p95 = Some(21L * 1024 * 1024)

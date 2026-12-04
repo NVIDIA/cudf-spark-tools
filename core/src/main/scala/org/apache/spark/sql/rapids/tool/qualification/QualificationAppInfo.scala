@@ -305,8 +305,12 @@ class QualificationAppInfo(
     // time by number of execs and give each one equal weight
     val eachExecTime = allStageTaskTime / allFlattenedExecs.size
     val unsupportedDur = eachExecTime * numUnsupported.size
-    // split unsupported per stage
-    val eachStageUnsupported = unsupportedDur / stages.size
+    // split unsupported per stage, without giving a stage more than its own task time
+    val stageTaskTimes = stages.map { stageId =>
+      stageIdToTaskEndSum.get(stageId).map(_.totalTaskDuration).getOrElse(0L)
+    }
+    val eachStageUnsupported = stages.zip(
+      QualificationAppInfo.splitUnsupportedDuration(unsupportedDur, stageTaskTimes)).toMap
     stages.map { stageId =>
       val stageTaskTime = stageIdToTaskEndSum.get(stageId)
         .map(_.totalTaskDuration).getOrElse(0L)
@@ -337,7 +341,7 @@ class QualificationAppInfo(
       // The unsupported duration is capped at the stage task time, otherwise the supported
       // time (stageTaskTime - unsupportedTaskDur) could become negative.
       val finalEachStageUnsupported = QualificationAppInfo.finalUnsupportedDuration(
-        eachStageUnsupported, stageTaskTime, transitionsTime != 0)
+        eachStageUnsupported(stageId), stageTaskTime, transitionsTime != 0)
 
       // Get the duration for the given stageId.
       val wallclockStageDuration = stageManager.getDurationById(stageId)
@@ -969,6 +973,28 @@ object QualificationAppInfo extends Logging {
   // to transfer the data from CPU to GPU and vice versa. Current transfer rate is 1GB/s and is
   // based on the testing on few candidate eventlogs.
   val CPU_GPU_TRANSFER_RATE = 1000000000L
+
+  /**
+   * Splits the unsupported duration evenly among the stages, without giving any stage more than
+   * its own task time. The share a stage cannot take is given to the stages that still have room,
+   * so the total unsupported duration is preserved as long as the stages can hold it.
+   */
+  def splitUnsupportedDuration(unsupportedDur: Long, stageTaskTimes: Seq[Long]): Seq[Long] = {
+    val caps = stageTaskTimes.map(math.max(_, 0L)).toArray
+    val split = Array.fill(caps.length)(0L)
+    var remaining = if (caps.isEmpty) 0L else (unsupportedDur / caps.length) * caps.length
+    var withRoom = caps.indices.filter(i => split(i) < caps(i))
+    while (remaining > 0 && withRoom.nonEmpty && remaining / withRoom.size > 0) {
+      val share = remaining / withRoom.size
+      withRoom.foreach { i =>
+        val added = math.min(share, caps(i) - split(i))
+        split(i) += added
+        remaining -= added
+      }
+      withRoom = withRoom.filter(i => split(i) < caps(i))
+    }
+    split.toSeq
+  }
 
   /**
    * Unsupported duration of a stage. If the stage has CPU-GPU transitions a 50% penalty is added.

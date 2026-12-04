@@ -875,6 +875,23 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
     assert(QualificationAppInfo.finalUnsupportedDuration(300L, 400L, false) == 300L)
   }
 
+  test("capped unsupported duration is given to the stages that still have room") {
+    // A query with only unsupported operators split among stages of 100ms and 900ms: the
+    // whole 1000ms is unsupported, so no stage should be left with supported time.
+    val split = QualificationAppInfo.splitUnsupportedDuration(1000L, Seq(100L, 900L))
+    assert(split == Seq(100L, 900L))
+    val supported = Seq(100L, 900L).zip(split).map { case (taskTime, unsupported) =>
+      taskTime - QualificationAppInfo.finalUnsupportedDuration(unsupported, taskTime, false)
+    }
+    assert(supported == Seq(0L, 0L))
+    // Without stages to cap, the duration is still split evenly.
+    assert(QualificationAppInfo.splitUnsupportedDuration(600L, Seq(400L, 500L)) ==
+      Seq(300L, 300L))
+    // The excess of a stage is shared among all the stages that still have room.
+    assert(QualificationAppInfo.splitUnsupportedDuration(900L, Seq(0L, 1000L, 1000L)) ==
+      Seq(0L, 450L, 450L))
+  }
+
   // The fixture is an NDS Delta MERGE (merge.tpl query 4) whose write path uses Photon nodes that
   // databricks-13_3.json did not map before #2159 (#2158). Every Photon node in it now has a
   // mapping, so the expected set of unmapped operators is empty. It is held to the same #2161

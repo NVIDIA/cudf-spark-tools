@@ -633,7 +633,8 @@ def load_csv_files(
 
     if app_info.empty:
         raise AppInfoError(f'Missing or empty application_information for {app_id}')
-    clean_app_id = str(app_info['appId'].iloc[0]).strip()
+    app_info['appId'] = app_info['appId'].str.strip()
+    clean_app_id = str(app_info['appId'].iloc[0])
 
     # Allow user-provided 'ds_name' as 'appName'
     # appName = app_info['appName'].iloc[0]
@@ -676,6 +677,7 @@ def load_csv_files(
 
     sql_duration = scan_tbl('sql_duration_and_executor_cpu_time_percent')
     if not sql_duration.empty:
+        sql_duration['App ID'] = sql_duration['App ID'].str.strip()
         # Replace app duration with the app duration from the qualification tool output. See details above.
         if not qual_tool_app_duration.empty:
             sql_duration['App Duration'] = qual_tool_app_duration.iloc[0]
@@ -690,6 +692,8 @@ def load_csv_files(
         sql_duration = sql_duration.drop(columns=['Potential Problems'])
 
     sql_app_metrics = scan_tbl('sql_level_aggregated_task_metrics')
+    if not sql_app_metrics.empty:
+        sql_app_metrics['appID'] = sql_app_metrics['appID'].str.strip()
 
     # filter out sql ids that have no execs associated with them
     # this should remove root sql ids in 3.4.1+

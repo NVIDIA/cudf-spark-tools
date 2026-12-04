@@ -133,7 +133,9 @@ class TestDefaultFeaturizer(SparkRapidsToolsUT):
     """Test data source features produced by extract_raw_features."""
 
     @pytest.fixture(autouse=True)
-    def reload_config(self):
+    def reload_config(self, monkeypatch):
+        # Restore the previous cached config along with any environment changes.
+        monkeypatch.setattr('spark_rapids_tools.tools.qualx.config._config', None)
         get_config(reload=True)
 
     def test_data_source_columns_match_core_report(self):
@@ -224,7 +226,11 @@ class TestDefaultFeaturizer(SparkRapidsToolsUT):
         assert (features['failed_tasks'] == 0).all()
 
     @pytest.mark.parametrize('label, qualtool_filter', [(None, None), (None, 'stage'), ('duration_sum', None)])
-    def test_app_id_with_whitespace(self, tmp_path, monkeypatch, label, qualtool_filter):
+    @pytest.mark.parametrize('padded_tables', [
+        ('application_information',), ('sql_level_aggregated_task_metrics',),
+        ('sql_duration_and_executor_cpu_time_percent',),
+        ('application_information', 'sql_level_aggregated_task_metrics', 'sql_duration_and_executor_cpu_time_percent')])
+    def test_app_id_with_whitespace(self, tmp_path, monkeypatch, label, qualtool_filter, padded_tables):
         # an appId padded with spaces must join with the tables that were already stripped
         if label:
             monkeypatch.setenv('QUALX_LABEL', label)
@@ -232,12 +238,15 @@ class TestDefaultFeaturizer(SparkRapidsToolsUT):
         padded = ' app-1 '
 
         def edit(tables):
-            tables['application_information']['appId'] = padded
+            id_columns = {'application_information': 'appId', 'sql_level_aggregated_task_metrics': 'appID',
+                          'sql_duration_and_executor_cpu_time_percent': 'App ID'}
+            for table in padded_tables:
+                tables[table][id_columns[table]] = padded
             tables['failed_tasks'] = pd.DataFrame([{'stageId': 0, 'attempt': 0}, {'stageId': 0, 'attempt': 1}])
             tables['data_source_information'] = pd.DataFrame(
                 SCANS, columns=['sqlID', 'nodeId', 'scan_time', 'data_size', 'decode_time']).assign(format='Parquet')
 
-        features = _extract(tmp_path, {padded: 'absent'}, qualtool_filter, edit=edit)
+        features = _extract(tmp_path, {'app-1': 'absent'}, qualtool_filter, edit=edit)
         assert set(features['appId']) == {'app-1'}
         by_sql = features.set_index('sqlID')
         assert by_sql.loc[0, 'failed_tasks'] == 2

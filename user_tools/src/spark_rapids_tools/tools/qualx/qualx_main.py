@@ -276,6 +276,12 @@ def _get_split_fn(split_fn: Union[str, dict]) -> Callable[[pd.DataFrame], pd.Dat
     return plugin.split_function
 
 
+def _fraction_supported(summary: pd.DataFrame, label: str) -> pd.Series:
+    """Compute the fraction of appDuration covered by supported SQLs, returning 0.0 for zero duration."""
+    denom = summary['appDuration'].clip(lower=summary[label])
+    return summary[f'{label}_supported'].div(denom.where(denom > 0)).fillna(0.0)
+
+
 def _compute_summary(results: pd.DataFrame) -> pd.DataFrame:
     # summarize speedups per appId
     label = get_label()
@@ -311,9 +317,7 @@ def _compute_summary(results: pd.DataFrame) -> pd.DataFrame:
     # without qual tool output, this is the entire SQL duration
     # with qual tool output, this is the fraction of SQL w/ supported ops
     summary['appDuration'] = summary['appDuration'].clip(lower=summary[label])
-    summary['fraction_supported'] = (
-        summary[f'{label}_supported'] / summary['appDuration']
-    )
+    summary['fraction_supported'] = _fraction_supported(summary, label)
 
     # compute the predicted app duration from original app duration and predicted SQL duration
     # note: this assumes a non-SQL speedup of 1.0
@@ -352,9 +356,9 @@ def _compute_app_summary(results: pd.DataFrame) -> pd.DataFrame:
         f'{label}_pred',
         f'{label}_supported',
         'description',
-        'fraction_supported',
     ]
     summary = results[[col for col in result_cols if col in results.columns]].reset_index(drop=True)
+    summary['fraction_supported'] = _fraction_supported(summary, label)
     speedup = results['speedup_pred'].to_numpy()
     summary['appDuration_pred'] = summary['appDuration'] / speedup
     summary['speedup'] = speedup

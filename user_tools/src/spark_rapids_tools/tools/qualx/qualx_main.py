@@ -828,6 +828,8 @@ def predict(
         traceback.print_exc()
 
     write_csv_reports(per_sql_summary, per_app_summary, output_info)
+    if per_app_summary is None:
+        return pd.DataFrame()
     if INTERMEDIATE_DATA_ENABLED:
         print_speedup_summary(per_app_summary)
     return per_app_summary
@@ -892,6 +894,8 @@ def predict_features(
     The prediction for each row, and the prediction for each app.
     """
     _prediction_config(config)
+    if features.empty:
+        return pd.DataFrame(), pd.DataFrame()
     _, predictions, _ = _predict_raw_features(features, platform, model)
     return predictions, _summarize(predictions)
 

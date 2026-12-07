@@ -375,6 +375,17 @@ class TestMain(SparkRapidsToolsUT):
         assert written['speedup_raw'].tolist() == [2.0, 2.0, 1.0]
         assert written['speedup'].tolist() == pytest.approx([3.6, 3.6, 1.0])
 
+    def test_predict_returns_empty_on_calibration_error(self, prediction, tmp_path):
+        """Test that predict returns an empty DataFrame instead of None when calibration fails"""
+        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'calibration:\n  path: missing.py\n')
+
+        per_app = predict('onprem', 'qual_output', prediction.output_info, config=config_path, qual_handlers=['qual'])
+
+        assert isinstance(per_app, pd.DataFrame)
+        assert per_app.empty
+        assert os.path.exists(prediction.output_info['perSql']['path'])
+        assert not os.path.exists(prediction.output_info['perApp']['path'])
+
     def test_predict_summary(self, prediction, tmp_path):
         """Test the per-app predictions of predict under a config with a model id"""
         config_path = write_config(tmp_path / 'qualx-conf.yaml', 'model_id: emr/yarn_cost/3\n')
@@ -431,6 +442,20 @@ class TestMain(SparkRapidsToolsUT):
         """Test that featurize returns no rows when there are no apps to predict"""
         try:
             assert featurize('onprem', 'qual_output', qual_handlers=[]).empty
+        finally:
+            get_config(reload=True)  # reload config
+
+    def test_predict_features_empty(self, monkeypatch):
+        """Test that predict_features handles an empty DataFrame (as returned by featurize) without loading a model"""
+        def fail_predict(*_args, **_kwargs):
+            raise AssertionError('_predict_raw_features should not be called for empty features')
+
+        monkeypatch.setattr(f'{QUALX_MAIN}._predict_raw_features', fail_predict)
+        try:
+            empty_features = featurize('onprem', 'qual_output', qual_handlers=[])
+            predictions, summary = predict_features(empty_features, platform='onprem')
+            assert isinstance(predictions, pd.DataFrame) and predictions.empty
+            assert isinstance(summary, pd.DataFrame) and summary.empty
         finally:
             get_config(reload=True)  # reload config
 

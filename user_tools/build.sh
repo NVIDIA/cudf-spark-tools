@@ -223,7 +223,7 @@ copy_reports_from_core() {
   if [ -d "$src_core_reports" ]; then
     log_debug "Copying core reports to the wrapper module"
     mkdir -p "${wrapper_gen_dir}"
-    cp -r "${src_core_reports}" "${wrapper_gen_dir}"
+    cp -R "${src_core_reports}" "${wrapper_gen_dir}"
     cp_exit_code=$?
     if [ $cp_exit_code -ne 0 ]; then
       bail "Failed to copy report files"

@@ -28,6 +28,7 @@ from spark_rapids_tools.tools.qualx.qualx_main import (
     _get_model,
     _calibrate_summary,
     _compute_summary,
+    _compute_app_summary,
     _summarize,
     _add_entries_for_missing_apps,
     _predict_cli,
@@ -82,6 +83,25 @@ def sql_predictions() -> pd.DataFrame:
     })
 
 
+def app_predictions() -> pd.DataFrame:
+    """The predictions for the app-level rows of two apps, of which the second is half supported."""
+    return pd.DataFrame({
+        'appName': ['app1', 'app2'],
+        'appId': ['id1', 'id2'],
+        'appDuration': [1000, 3000],
+        'sqlID': [-1, -1],
+        'scaleFactor': [1, 1],
+        'Duration': [800, 2400],
+        'fraction_supported': [1.0, 0.5],
+        'description': ['', ''],
+        'appWallTime': [1000, 3000],
+        'y_pred': [2.0, 3.0],
+        'Duration_pred': [400.0, 1600.0],
+        'Duration_supported': [800.0, 1200.0],
+        'speedup_pred': [2.0, 1.5],
+    })
+
+
 @pytest.fixture(name='calibration')
 def _calibration():
     """A calibration that maps a speedup s to 2.0 * s - 0.4, and to 0.5 at the least."""
@@ -94,12 +114,17 @@ def _prediction(monkeypatch, tmp_path):
     """Replace the steps of predict that read a qualification output and run the model.
 
     The qualification output has three apps, of which the third has no features. Yields the raw features and
-    the predictions that the steps return, the filters passed to the featurizing step, and the output files.
+    the predictions that the steps return at each level, the calls of the featurizing step as (filter, level),
+    the levels that it fails at, and the output files.
     """
     state = types.SimpleNamespace(
-        raw_features=pd.DataFrame({'appId': ['id1', 'id1', 'id2'], 'sqlID': [0, 1, 0], 'fraction_supported': 1.0}),
-        predictions=sql_predictions(),
+        raw_features={
+            'sql': pd.DataFrame({'appId': ['id1', 'id1', 'id2'], 'sqlID': [0, 1, 0], 'fraction_supported': 1.0}),
+            'app': pd.DataFrame({'appId': ['id1', 'id2'], 'sqlID': [-1, -1], 'fraction_supported': [1.0, 0.5]}),
+        },
+        predictions={'sql': sql_predictions(), 'app': app_predictions()},
         calls=[],
+        failing_levels=set(),
         output_info={
             name: {'path': str(tmp_path / file_name)}
             for name, file_name in {
@@ -109,6 +134,7 @@ def _prediction(monkeypatch, tmp_path):
                 'features': 'features.csv',
                 'featureImportance': 'feature_importance.csv',
                 'rawFeatures': 'raw_features.parquet',
+                'rawFeaturesApp': 'raw_features_app.parquet',
             }.items()
         },
     )
@@ -118,14 +144,17 @@ def _prediction(monkeypatch, tmp_path):
         'App Duration': [1000, 3000, 500],
     })
 
-    def load_raw_features(platform, qual, qual_data, qual_filter):
+    def load_raw_features(platform, qual, qual_data, qual_filter, level='sql'):
         # pylint: disable=unused-argument
-        state.calls.append(qual_filter)
-        return state.raw_features
+        state.calls.append((qual_filter, level))
+        if level in state.failing_levels:
+            raise ValueError(f'No {level}-level features')
+        return state.raw_features[level]
 
     def predict_raw_features(profile_df, platform, model=None):
         # pylint: disable=unused-argument
-        return pd.DataFrame({'feature': [1.0]}), state.predictions, 'model'
+        level = 'app' if profile_df is state.raw_features['app'] else 'sql'
+        return pd.DataFrame({'feature': [1.0]}), state.predictions[level], 'model'
 
     monkeypatch.setattr(f'{QUALX_MAIN}._load_qual_data', lambda qual_handlers: (None, qual_tool_output, ['metrics']))
     monkeypatch.setattr(f'{QUALX_MAIN}._load_raw_features', load_raw_features)
@@ -307,6 +336,46 @@ class TestMain(SparkRapidsToolsUT):
         assert seen_gpu_rows == [['app-gpu'], ['app-gpu']]
         assert predictions['appId'].tolist() == ['app-photon', 'app-rapids-cpu']
 
+    def test_compute_app_summary(self, monkeypatch):
+        """Test _compute_app_summary with one row per app"""
+        get_config(reload=True)
+        results = app_predictions()
+        results.index = [7, 3]
+        unchanged = results.copy()
+
+        summary = _compute_app_summary(results)
+
+        # one row per app, in the order of the input
+        assert summary['appId'].tolist() == ['id1', 'id2']
+        assert summary.index.tolist() == [0, 1]
+        assert summary.columns.tolist() == [
+            'appName', 'appId', 'appDuration', 'scaleFactor', 'Duration', 'Duration_pred', 'Duration_supported',
+            'description', 'fraction_supported', 'appDuration_pred', 'speedup',
+        ]
+        # the speedup is the prediction for the row, after its adjustment for unsupported operators
+        assert summary['speedup'].tolist() == [2.0, 1.5]
+        assert summary['appDuration'].tolist() == [1000, 3000]
+        assert summary['appDuration_pred'].tolist() == [500, 2000]
+        assert summary['fraction_supported'].tolist() == [1.0, 0.5]
+        for col in ['appDuration', 'appDuration_pred', 'Duration', 'Duration_pred', 'Duration_supported']:
+            assert pd.api.types.is_integer_dtype(summary[col])
+        pd.testing.assert_frame_equal(results, unchanged)
+
+        # the columns of another label
+        monkeypatch.setattr(f'{QUALX_MAIN}.get_label', lambda: 'duration_sum')
+        label_cols = [col for col in results.columns if col.startswith('Duration')]
+        results = results.rename(columns={col: col.replace('Duration', 'duration_sum') for col in label_cols})
+        summary = _compute_app_summary(results)
+        assert summary[['duration_sum', 'duration_sum_pred', 'duration_sum_supported']].values.tolist() == [
+            [800, 400, 800], [2400, 1600, 1200]]
+        assert summary['appDuration_pred'].tolist() == [500, 2000]
+
+        # more than one row for an app is not an app-level prediction
+        with pytest.raises(ValueError, match='one feature row per app'):
+            _compute_app_summary(pd.concat([results, results.iloc[[0]]]))
+        with pytest.raises(ValueError, match='one feature row per app'):
+            _compute_app_summary(sql_predictions())
+
     def test_calibrate_summary_without_calibration(self, monkeypatch):
         """Test that the raw speedup is the speedup when the config has no calibration"""
         monkeypatch.setattr(f'{QUALX_MAIN}.get_calibration', lambda: None)
@@ -380,19 +449,24 @@ class TestMain(SparkRapidsToolsUT):
         monkeypatch.setattr(f'{QUALX_MAIN}.get_config', lambda: config)
         monkeypatch.setattr(f'{QUALX_MAIN}.get_calibration', lambda: None)
 
-        summary = _summarize(sql_predictions())
-        assert summary['appId'].tolist() == ['id1', 'id2']
-        assert summary['speedup'].tolist() == [2.0, 2.0]
-        assert summary['speedup_raw'].tolist() == [2.0, 2.0]
-        assert 'modelId' not in summary
+        # SQLs are rolled up to their apps, and app-level rows are the apps
+        for level, predictions, speedups in [('sql', sql_predictions(), [2.0, 2.0]),
+                                             ('app', app_predictions(), [2.0, 1.5])]:
+            summary = _summarize(predictions, level)
+            assert summary['appId'].tolist() == ['id1', 'id2']
+            assert summary['speedup'].tolist() == speedups
+            assert summary['speedup_raw'].tolist() == speedups
+            assert 'modelId' not in summary
 
         # with a model id and a calibration
         config.model_id = 'emr/yarn_cost/3'
         monkeypatch.setattr(f'{QUALX_MAIN}.get_calibration', lambda: calibration)
-        summary = _summarize(sql_predictions())
-        assert summary['modelId'].tolist() == ['emr/yarn_cost/3', 'emr/yarn_cost/3']
-        assert summary['speedup_raw'].tolist() == [2.0, 2.0]
-        assert summary['speedup'].tolist() == pytest.approx([3.6, 3.6])
+        for level, predictions, speedups, calibrated in [('sql', sql_predictions(), [2.0, 2.0], [3.6, 3.6]),
+                                                         ('app', app_predictions(), [2.0, 1.5], [3.6, 2.6])]:
+            summary = _summarize(predictions, level)
+            assert summary['modelId'].tolist() == ['emr/yarn_cost/3', 'emr/yarn_cost/3']
+            assert summary['speedup_raw'].tolist() == speedups
+            assert summary['speedup'].tolist() == pytest.approx(calibrated)
 
     def test_predict_summary_with_calibration(self, prediction, tmp_path):
         """Test the per-app predictions of predict under a config with a calibration"""
@@ -441,21 +515,25 @@ class TestMain(SparkRapidsToolsUT):
         assert written['speedup'].tolist() == [2.0, 2.0, 1.0]
         assert written['modelId'].tolist() == ['emr/yarn_cost/3'] * 3
 
-        # the raw features of the prediction are written
-        assert prediction.calls == ['stage']
+        # the raw features of the prediction are written, and those of the other level are not extracted
+        assert prediction.calls == [('stage', 'sql')]
         written = pd.read_parquet(prediction.output_info['rawFeatures']['path'])
-        pd.testing.assert_frame_equal(written, prediction.raw_features)
+        pd.testing.assert_frame_equal(written, prediction.raw_features['sql'])
+        assert not os.path.exists(prediction.output_info['rawFeaturesApp']['path'])
 
     def test_predict_without_config(self, prediction, tmp_path):
         """Test that predict without a config uses the default config, and not the config of an earlier call"""
-        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'model_id: emr/yarn_cost/3\n')
+        config_path = write_config(
+            tmp_path / 'qualx-conf.yaml', 'model_id: emr/yarn_cost/3\nfeature_levels: [sql, app]\n')
         per_app = predict('onprem', 'qual_output', prediction.output_info, config=config_path, qual_handlers=['qual'])
         assert get_config().file_path == config_path
         assert 'modelId' in per_app
-        assert prediction.calls == ['stage']
-        written = pd.read_parquet(prediction.output_info['rawFeatures']['path'])
-        pd.testing.assert_frame_equal(written, prediction.raw_features)
-        os.remove(prediction.output_info['rawFeatures']['path'])
+        # the config asks for the raw features of both levels
+        assert prediction.calls == [('stage', 'sql'), ('stage', 'app')]
+        for name, level in [('rawFeatures', 'sql'), ('rawFeaturesApp', 'app')]:
+            written = pd.read_parquet(prediction.output_info[name]['path'])
+            pd.testing.assert_frame_equal(written, prediction.raw_features[level])
+            os.remove(prediction.output_info[name]['path'])
         prediction.calls.clear()
 
         per_app = predict('onprem', 'qual_output', prediction.output_info, qual_handlers=['qual'])
@@ -464,16 +542,49 @@ class TestMain(SparkRapidsToolsUT):
         assert _prediction_config(None) is get_config()
         assert 'modelId' not in per_app
         assert per_app['speedup'].tolist() == [2.0, 2.0, 1.0]
-        assert prediction.calls == ['stage']
+        assert prediction.calls == [('stage', 'sql')]
         assert os.path.exists(prediction.output_info['rawFeatures']['path'])
+        assert not os.path.exists(prediction.output_info['rawFeaturesApp']['path'])
+
+    def test_predict_at_app_level(self, prediction, tmp_path):
+        """Test predict under a config that aggregates to the app before predicting"""
+        config_path = write_config(
+            tmp_path / 'qualx-conf.yaml', 'aggregation: app\nfeature_levels: [sql, app]\nmodel_id: emr/yarn_cost/3\n')
+        args = {'config': config_path, 'qual_tool_filter': 'sqlId', 'qual_handlers': ['qual']}
+
+        per_app = predict('onprem', 'qual_output', prediction.output_info, **args)
+
+        # the app-level rows are predicted, and the SQL-level rows are extracted to be written
+        assert prediction.calls == [('sqlId', 'app'), ('sqlId', 'sql')]
+        assert per_app['appId'].tolist() == ['id1', 'id2', 'id3']
+        assert per_app['wasPredicted'].tolist() == [True, True, False]
+        assert per_app['speedup'].tolist() == [2.0, 1.5, 1.0]
+        assert per_app['appDuration_pred'].tolist() == [500, 2000, 500]
+        assert per_app['modelId'].tolist() == ['emr/yarn_cost/3'] * 3
+        for name, level in [('rawFeatures', 'sql'), ('rawFeaturesApp', 'app')]:
+            written = pd.read_parquet(prediction.output_info[name]['path'])
+            pd.testing.assert_frame_equal(written, prediction.raw_features[level])
+            os.remove(prediction.output_info[name]['path'])
+
+        # the prediction does not need the rows of the other level
+        prediction.failing_levels.add('sql')
+        per_app = predict('onprem', 'qual_output', prediction.output_info, **args)
+        assert per_app['speedup'].tolist() == [2.0, 1.5, 1.0]
+        assert os.path.exists(prediction.output_info['rawFeaturesApp']['path'])
+        assert not os.path.exists(prediction.output_info['rawFeatures']['path'])
+
+        # and it needs the rows of its own level
+        prediction.failing_levels.add('app')
+        with pytest.raises(ValueError, match='No app-level features'):
+            predict('onprem', 'qual_output', prediction.output_info, **args)
 
     def test_featurize(self, prediction):
-        """Test that featurize extracts the raw features"""
+        """Test that featurize extracts the raw features at the given level"""
         features = featurize('onprem', 'qual_output', qual_handlers=['qual'])
-        assert features is prediction.raw_features
-        features = featurize('onprem', 'qual_output', qual_handlers=['qual'], qual_tool_filter='sqlId')
-        assert features is prediction.raw_features
-        assert prediction.calls == ['stage', 'sqlId']
+        assert features is prediction.raw_features['sql']
+        features = featurize('onprem', 'qual_output', qual_handlers=['qual'], qual_tool_filter='sqlId', level='app')
+        assert features is prediction.raw_features['app']
+        assert prediction.calls == [('stage', 'sql'), ('sqlId', 'app')]
 
     def test_featurize_without_apps(self):
         """Test that featurize returns no rows when there are no apps to predict"""
@@ -513,32 +624,32 @@ class TestMain(SparkRapidsToolsUT):
             get_config(reload=True)  # reload config
 
     def test_predict_features(self, prediction, tmp_path):
-        """Test that predict_features predicts raw features with the given config"""
-        predictions, summary = predict_features(prediction.raw_features, platform='onprem')
-        assert predictions is prediction.predictions
+        """Test that predict_features predicts raw features at the level of the config's aggregation"""
+        predictions, summary = predict_features(prediction.raw_features['sql'], platform='onprem')
+        assert predictions is prediction.predictions['sql']
         # the apps that have features
         assert summary['appId'].tolist() == ['id1', 'id2']
         assert summary['speedup'].tolist() == [2.0, 2.0]
         assert 'modelId' not in summary
 
-        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'model_id: emr/yarn_cost/3\n')
+        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'aggregation: app\nmodel_id: emr/yarn_cost/3\n')
         predictions, summary = predict_features(
-            prediction.raw_features, platform='onprem', model='xgb_model.json', config=config_path)
-        assert predictions is prediction.predictions
+            prediction.raw_features['app'], platform='onprem', model='xgb_model.json', config=config_path)
+        assert predictions is prediction.predictions['app']
         assert summary['appId'].tolist() == ['id1', 'id2']
-        assert summary['speedup'].tolist() == [2.0, 2.0]
-        assert summary['speedup_raw'].tolist() == [2.0, 2.0]
+        assert summary['speedup'].tolist() == [2.0, 1.5]
+        assert summary['speedup_raw'].tolist() == [2.0, 1.5]
         assert summary['modelId'].tolist() == ['emr/yarn_cost/3', 'emr/yarn_cost/3']
 
         # with a calibration, the app speedups are calibrated and the raw ones are kept
-        config_path = write_config(tmp_path / 'qualx-conf-calibrated.yaml', CALIBRATION)
+        config_path = write_config(tmp_path / 'qualx-conf-calibrated.yaml', CALIBRATION + 'aggregation: app\n')
         _, summary = predict_features(
-            prediction.raw_features, platform='onprem', model='xgb_model.json', config=config_path)
-        assert summary['speedup_raw'].tolist() == [2.0, 2.0]
-        assert summary['speedup'].tolist() == pytest.approx([3.6, 3.6])
+            prediction.raw_features['app'], platform='onprem', model='xgb_model.json', config=config_path)
+        assert summary['speedup_raw'].tolist() == [2.0, 1.5]
+        assert summary['speedup'].tolist() == pytest.approx([3.6, 2.6])
 
         # without a config, the default config
-        _, summary = predict_features(prediction.raw_features, platform='onprem')
+        _, summary = predict_features(prediction.raw_features['sql'], platform='onprem')
         assert summary['speedup'].tolist() == [2.0, 2.0]
         assert 'modelId' not in summary
 
@@ -551,6 +662,6 @@ class TestMain(SparkRapidsToolsUT):
         _predict_cli('onprem', str(out_dir), qual_output='qual_output', config=config_path)
 
         assert get_config().file_path == config_path
-        assert prediction.calls == ['stage']
+        assert prediction.calls == [('stage', 'sql')]
         written = pd.read_csv(out_dir / 'per_app.csv', index_col=0)
         assert written['modelId'].tolist() == ['emr/yarn_cost/3'] * 3

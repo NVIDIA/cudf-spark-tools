@@ -71,6 +71,9 @@ from spark_rapids_pytools.common.utilities import Utils
 
 logger = get_logger(__name__)
 
+# The output files that hold the raw features of a prediction, by the level of their rows.
+RAW_FEATURES_FILES = {'sql': 'rawFeatures', 'app': 'rawFeaturesApp'}
+
 
 def _get_model_path(platform: str, model: Optional[str], variant: Optional[str] = None) -> Path:
     if model is not None:
@@ -335,6 +338,34 @@ def _compute_summary(results: pd.DataFrame) -> pd.DataFrame:
     return summary
 
 
+def _compute_app_summary(results: pd.DataFrame) -> pd.DataFrame:
+    if results['appId'].duplicated().any():
+        raise ValueError('App-level prediction needs one feature row per app')
+
+    label = get_label()
+    result_cols = [
+        'appName',
+        'appId',
+        'appDuration',
+        'scaleFactor',
+        label,
+        f'{label}_pred',
+        f'{label}_supported',
+        'description',
+        'fraction_supported',
+    ]
+    summary = results[[col for col in result_cols if col in results.columns]].reset_index(drop=True)
+    speedup = results['speedup_pred'].to_numpy()
+    summary['appDuration_pred'] = summary['appDuration'] / speedup
+    summary['speedup'] = speedup
+
+    # fix dtypes
+    long_cols = ['appDuration', 'appDuration_pred', label, f'{label}_pred', f'{label}_supported']
+    cols = [col for col in long_cols if col in summary.columns]
+    summary[cols] = summary[cols].fillna(-1).astype('long')
+    return summary
+
+
 def _calibrate_summary(summary: pd.DataFrame) -> pd.DataFrame:
     """
     Apply the config's calibration, if it has one, to the per-app speedups.
@@ -356,9 +387,9 @@ def _calibrate_summary(summary: pd.DataFrame) -> pd.DataFrame:
     return summary
 
 
-def _summarize(predictions: pd.DataFrame) -> pd.DataFrame:
-    """App predictions rolled up from per-SQL predictions, calibrated and tagged with the model id."""
-    summary = _compute_summary(predictions)
+def _summarize(predictions: pd.DataFrame, level: str) -> pd.DataFrame:
+    """App predictions from per-SQL or per-app predictions, calibrated and tagged with the model id."""
+    summary = _compute_app_summary(predictions) if level == 'app' else _compute_summary(predictions)
     summary = _calibrate_summary(summary)
     model_id = get_config().model_id
     if model_id is not None:
@@ -744,7 +775,9 @@ def predict(
     model:
         Name of a pre-trained model or path to a model on disk to use for prediction.
     qual_tool_filter:
-        Filter to apply to the qualification tool output: 'stage' (default), 'sqlId', or 'none'.
+        Filter to apply to the qualification tool output: 'stage' (default), 'sqlId', or 'none'. It applies to
+        the feature rows per SQL only: the feature rows per app, which the config's aggregation or feature_levels
+        ask for, always cover the whole app, as with 'none'.
     config:
         Path to a qualx-conf.yaml file to use for configuration.
     qual_handlers:
@@ -753,6 +786,7 @@ def predict(
     # load config from command line argument, or use default
     cfg = _prediction_config(config)
     qual_filter = _qual_filter(cfg, qual_tool_filter)
+    level = cfg.aggregation
 
     # log a warning and return an empty DataFrame if no qual handlers can be processed.
     qual_data = _load_qual_data(qual_handlers)
@@ -762,11 +796,21 @@ def predict(
     # this will be used for apps without predictions.
     default_preds_df = qual_data[1].apply(create_row_with_default_speedup, axis=1)
 
-    profile_df = _load_raw_features(platform, qual, qual_data, qual_filter)
+    profile_df = _load_raw_features(platform, qual, qual_data, qual_filter, level)
     if profile_df.empty:
         raise ValueError('Data preprocessing resulted in an empty dataset. Speedup predictions will default to 1.0.')
     dataset_name = Path(qual).name
     node_level_supp = qual_data[0]
+
+    # raw features at the level of the prediction, and at any other level that the config asks to keep
+    raw_features = {level: profile_df}
+    for other_level in cfg.feature_levels or []:
+        if other_level not in raw_features:
+            try:
+                raw_features[other_level] = _load_raw_features(platform, qual, qual_data, qual_filter, other_level)
+            except Exception as e:  # pylint: disable=broad-except
+                # these rows are kept for later use, and the prediction does not need them
+                logger.error('Failed to extract %s-level raw features: %s', other_level, e)
 
     filter_str = (
         f'with {qual_tool_filter} filtering'
@@ -780,7 +824,7 @@ def predict(
     # write output files
     per_app_summary = None
     try:
-        # one row per SQL
+        # one row per SQL, or one row per app if the config aggregates to the app before predicting
         per_sql_summary = predictions
 
         # save features, feature importance, and shapley values per dataset name
@@ -791,13 +835,14 @@ def predict(
             features.to_csv(output_file, index=False)
 
             # save the raw features, used by predict_features, with their column types
-            raw_features_info = output_info.get('rawFeatures')
-            if raw_features_info:
-                logger.debug('Writing raw features to: %s', raw_features_info['path'])
-                try:
-                    profile_df.to_parquet(raw_features_info['path'], index=False)
-                except Exception as e:  # pylint: disable=broad-except
-                    logger.error('Failed to write raw features: %s', e)
+            for raw_level, raw_df in raw_features.items():
+                raw_features_info = output_info.get(RAW_FEATURES_FILES[raw_level])
+                if raw_features_info:
+                    logger.debug('Writing %s-level raw features to: %s', raw_level, raw_features_info['path'])
+                    try:
+                        raw_df.to_parquet(raw_features_info['path'], index=False)
+                    except Exception as e:  # pylint: disable=broad-except
+                        logger.error('Failed to write %s-level raw features: %s', raw_level, e)
 
             feature_importance, shapley_values = compute_shapley_values(xgb_model, features)
 
@@ -810,7 +855,7 @@ def predict(
             shapley_values.to_csv(output_file, index=False)
 
         # compute per-app speedups
-        summary = _summarize(per_sql_summary)
+        summary = _summarize(per_sql_summary, level)
         # combine calculated summary with default predictions for missing apps
         per_app_summary = _add_entries_for_missing_apps(default_preds_df, summary)
         # an app without a prediction has the default speedup, before and after calibration
@@ -844,6 +889,7 @@ def featurize(
     config: Optional[str] = None,
     qual_handlers: List[QualCore],
     qual_tool_filter: Optional[str] = None,
+    level: str = 'sql',
 ) -> pd.DataFrame:
     """Extract the raw feature rows of the apps in a qualification output.
 
@@ -858,7 +904,10 @@ def featurize(
     qual_handlers:
         List of QualCoreResultHandler instances for reading qualification data.
     qual_tool_filter:
-        Filter to apply to the qualification tool output: 'stage' (default), 'sqlId', or 'none'.
+        Filter to apply to the qualification tool output: 'stage' (default), 'sqlId', or 'none'. It applies to
+        the rows per SQL only: the rows per app always cover the whole app, as with 'none'.
+    level:
+        'sql' for one row per SQL, or 'app' for one row per app.
 
     Returns
     -------
@@ -868,7 +917,7 @@ def featurize(
     qual_data = _load_qual_data(qual_handlers)
     if qual_data is None:
         return pd.DataFrame()
-    return _load_raw_features(platform, qual, qual_data, _qual_filter(cfg, qual_tool_filter))
+    return _load_raw_features(platform, qual, qual_data, _qual_filter(cfg, qual_tool_filter), level)
 
 
 def predict_features(
@@ -883,7 +932,7 @@ def predict_features(
     Parameters
     ----------
     features: pd.DataFrame
-        Raw feature rows from featurize.
+        Raw feature rows from featurize, at the level of the config's aggregation.
     platform: str
         Platform name supported by Profiler tool, e.g. 'onprem'
     model:
@@ -895,11 +944,14 @@ def predict_features(
     -------
     The prediction for each row, and the prediction for each app.
     """
-    _prediction_config(config)
+    cfg = _prediction_config(config)
     if features.empty:
         return pd.DataFrame(), pd.DataFrame()
     _, predictions, _ = _predict_raw_features(features, platform, model)
-    return predictions, _summarize(predictions)
+    # predictions is the raw output of predict_model, with one row per input feature row.
+    # per_app is always one row per app, either after SQL rollups or matching predictions
+    # if the prediction is already at the app-level.
+    return predictions, _summarize(predictions, cfg.aggregation)
 
 
 def _prediction_config(config: Optional[str]) -> QualxConfig:
@@ -934,8 +986,12 @@ def _load_raw_features(
     qual: str,
     qual_data: Tuple[Optional[pd.DataFrame], pd.DataFrame, List[str]],
     qual_filter: str,
+    level: str = 'sql',
 ) -> pd.DataFrame:
-    """Load the raw features of the apps in a qualification output."""
+    """Load the raw features of the apps in a qualification output at the specified aggregation level.
+
+    qual_filter applies to the rows per SQL only. load_profiles extracts the rows per app from the whole app.
+    """
     node_level_supp, qual_tool_output, qual_metrics = qual_data
 
     # if qualification metrics are provided, load metrics and apply filtering
@@ -954,6 +1010,7 @@ def _load_raw_features(
         qual_tool_filter=qual_filter,
         qual_tool_output=qual_tool_output,
         remove_failed_sql=False,
+        level=level,
     )
     if profile_df.empty:
         return profile_df
@@ -1085,6 +1142,7 @@ def _predict_cli(
         'features': {'path': os.path.join(output_dir, 'features.csv')},
         'featureImportance': {'path': os.path.join(output_dir, 'feature_importance.csv')},
         'rawFeatures': {'path': os.path.join(output_dir, 'raw_features.parquet')},
+        'rawFeaturesApp': {'path': os.path.join(output_dir, 'raw_features_app.parquet')},
     }
 
     if not qual_handlers:

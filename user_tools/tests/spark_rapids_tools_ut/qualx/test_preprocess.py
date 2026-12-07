@@ -16,18 +16,22 @@
 import os
 import json
 import tempfile
+import types
 from unittest.mock import patch
 
 import pandas as pd
+import pytest  # pylint: disable=import-error
 
 from spark_rapids_tools.tools.qualx.config import get_config
 from spark_rapids_tools.tools.qualx.preprocess import (
+    _supports_level,
     expected_raw_features,
     impute,
     get_alignment,
     get_featurizers,
     get_modifiers,
     infer_app_meta,
+    load_profiles,
     load_qtool_execs,
     load_datasets
 )
@@ -220,6 +224,141 @@ class TestPreprocess(SparkRapidsToolsUT):
         finally:
             get_config(reload=True)  # reload config
         assert get_modifiers() == []
+
+    def test_supports_level(self):
+        """Test that the default featurizer has app-level features, and the plan hash doesn't"""
+        get_config(reload=True)
+        assert {f.__name__: _supports_level(f) for f in get_featurizers()} == {'default': True, 'hash_plan': False}
+
+    def test_load_profiles_level(self, tmp_path, monkeypatch):
+        """Test that app-level profiles come from the featurizers that take a level, and merge on the app"""
+        calls = []
+
+        def main_features(toc, node_level_supp, qualtool_filter, qualtool_output=None, remove_failed_sql=True,
+                          level='sql'):
+            # pylint: disable=unused-argument
+            calls.append(('main', level, toc['appId'].unique().tolist()))
+            if level == 'app':
+                return pd.DataFrame({'appId': ['app-1', 'app-2'], 'sqlID': -1, 'appName': 'ds', 'total': [10, 5]})
+            return pd.DataFrame({'appId': ['app-1', 'app-1', 'app-2'], 'sqlID': [0, 1, 0], 'appName': 'ds',
+                                 'total': [4, 6, 5]})
+
+        def sql_only_features(toc, node_level_supp, qualtool_filter, qualtool_output=None, remove_failed_sql=True):
+            # pylint: disable=unused-argument
+            calls.append(('sql_only',))
+            return pd.DataFrame({'appId': ['app-1', 'app-1', 'app-2'], 'sqlID': [0, 1, 0], 'hash': ['a', 'b', 'c']})
+
+        def extra_features(toc, node_level_supp, qualtool_filter, qualtool_output=None, remove_failed_sql=True,
+                           level='sql'):
+            # pylint: disable=unused-argument
+            calls.append(('extra', level))
+            if level == 'app':
+                # keyed by the app alone, and with a SQL id that is not the main featurizer's
+                return pd.DataFrame({'appId': ['app-2', 'app-1'], 'extra': [7, 8]})
+            return pd.DataFrame({'appId': ['app-1', 'app-1', 'app-2'], 'sqlID': [1, 0, 0], 'extra': [1, 2, 3]})
+
+        main = types.SimpleNamespace(
+            __name__='main', extract_raw_features=main_features, supported_levels=('sql', 'app'),
+            expected_raw_features={'appId', 'sqlID', 'appName', 'total', 'runType', 'scaleFactor', 'platform_onprem'})
+        sql_only = types.SimpleNamespace(
+            __name__='sql_only', extract_raw_features=sql_only_features, expected_raw_features={'hash'})
+        extra = types.SimpleNamespace(
+            __name__='extra', extract_raw_features=extra_features, supported_levels=('sql', 'app'),
+            expected_raw_features={'extra'})
+        featurizers = [main, sql_only, extra]
+        get_config(reload=True)
+        monkeypatch.setattr('spark_rapids_tools.tools.qualx.preprocess.get_featurizers', lambda: featurizers)
+
+        # the profiler output of two apps
+        for app_id in ['app-1', 'app-2']:
+            (tmp_path / app_id).mkdir()
+            (tmp_path / app_id / 'application_information.csv').write_text('appId\n', encoding='utf-8')
+        datasets = {'ds': {'profiles': [str(tmp_path)], 'app_meta': {'default': {'runType': 'CPU', 'scaleFactor': 1}}}}
+
+        # by default, one row per SQL from every featurizer, which are not passed a level
+        sql_df = load_profiles(datasets).sort_values(['appId', 'sqlID'])
+        assert [call[0] for call in calls] == ['main', 'sql_only', 'extra']
+        assert calls[0] == ('main', 'sql', ['app-1', 'app-2'])
+        assert sql_df[['appId', 'sqlID']].values.tolist() == [['app-1', 0], ['app-1', 1], ['app-2', 0]]
+        assert sql_df['total'].tolist() == [4, 6, 5]
+        assert sql_df['hash'].tolist() == ['a', 'b', 'c']
+        assert sql_df['extra'].tolist() == [2, 1, 3]
+        pd.testing.assert_frame_equal(load_profiles(datasets, level='sql').sort_values(['appId', 'sqlID']), sql_df)
+
+        # one row per app, from the featurizers that take a level
+        calls.clear()
+        app_df = load_profiles(datasets, level='app').sort_values('appId')
+        assert calls == [('main', 'app', ['app-1', 'app-2']), ('extra', 'app')]
+        assert app_df['appId'].tolist() == ['app-1', 'app-2']
+        assert app_df['sqlID'].tolist() == [-1, -1]
+        assert app_df['total'].tolist() == [10, 5]
+        assert app_df['extra'].tolist() == [8, 7]
+        # the feature of the skipped featurizer is imputed
+        assert app_df['hash'].tolist() == [0, 0]
+        assert set(app_df.columns) == set(sql_df.columns)
+        assert (app_df[['runType', 'scaleFactor', 'platform_onprem']] == ['CPU', 1, 1]).all(axis=None)
+
+        # with no featurizer that takes a level, there are no app-level profiles
+        featurizers[:] = [sql_only]
+        with pytest.raises(ValueError, match='None of the featurizers can extract app-level features'):
+            load_profiles(datasets, level='app')
+
+        for level in ['stage', 'job', None]:
+            with pytest.raises(ValueError, match='level must be one of'):
+                load_profiles(datasets, level=level)
+
+    def test_load_profiles_app_level_is_unfiltered(self, tmp_path, monkeypatch):
+        """Test that the qualification tool filter applies to the SQL-level profiles only: the app-level profiles
+        are those of the filter 'none', whatever the filter is"""
+        calls = []
+
+        def features(toc, node_level_supp, qualtool_filter, qualtool_output=None, remove_failed_sql=True,
+                     level='sql'):
+            # pylint: disable=unused-argument
+            calls.append((level, qualtool_filter))
+            if level == 'app':
+                rows = pd.DataFrame({'appId': ['app-1', 'app-2'], 'sqlID': -1, 'appName': 'ds', 'total': [10, 6]})
+            else:
+                rows = pd.DataFrame({'appId': ['app-1', 'app-1', 'app-2'], 'sqlID': [0, 1, 0], 'appName': 'ds',
+                                     'total': [4, 6, 6]})
+            if qualtool_filter in ('stage', 'sqlId'):
+                # a filter keeps the supported half of each row, and tells the fraction that it kept
+                rows = rows.assign(total=rows['total'] // 2, fraction_supported=0.5)
+            return rows
+
+        featurizer = types.SimpleNamespace(
+            __name__='main', extract_raw_features=features, supported_levels=('sql', 'app'),
+            expected_raw_features={'appId', 'sqlID', 'appName', 'total', 'fraction_supported', 'runType',
+                                   'scaleFactor', 'platform_onprem'})
+        get_config(reload=True)
+        monkeypatch.setattr('spark_rapids_tools.tools.qualx.preprocess.get_featurizers', lambda: [featurizer])
+
+        # the profiler output of two apps
+        for app_id in ['app-1', 'app-2']:
+            (tmp_path / app_id).mkdir()
+            (tmp_path / app_id / 'application_information.csv').write_text('appId\n', encoding='utf-8')
+        datasets = {'ds': {'profiles': [str(tmp_path)], 'app_meta': {'default': {'runType': 'CPU', 'scaleFactor': 1}}}}
+
+        # the SQL-level profiles are filtered as before
+        for qual_tool_filter in ['stage', 'sqlId']:
+            sql_df = load_profiles(datasets, qual_tool_filter=qual_tool_filter)
+            assert sql_df['total'].tolist() == [2, 3, 3]
+            assert sql_df['fraction_supported'].tolist() == [0.5, 0.5, 0.5]
+        for qual_tool_filter in ['none', None]:
+            sql_df = load_profiles(datasets, qual_tool_filter=qual_tool_filter)
+            assert sql_df['total'].tolist() == [4, 6, 6]
+            assert sql_df['fraction_supported'].tolist() == [1.0, 1.0, 1.0]
+        assert calls == [('sql', 'stage'), ('sql', 'sqlId'), ('sql', 'none'), ('sql', None)]
+
+        # the app-level profiles cover the whole app, and the featurizer is not passed the filter
+        calls.clear()
+        app_df = load_profiles(datasets, qual_tool_filter='none', level='app')
+        assert app_df['total'].tolist() == [10, 6]
+        assert app_df['fraction_supported'].tolist() == [1.0, 1.0]
+        for qual_tool_filter in ['stage', 'sqlId', None]:
+            other_df = load_profiles(datasets, qual_tool_filter=qual_tool_filter, level='app')
+            pd.testing.assert_frame_equal(other_df, app_df)
+        assert calls == [('app', 'none')] * 4
 
     def test_infer_app_meta(self):
         # Test infer_app_meta function

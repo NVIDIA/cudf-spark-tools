@@ -409,10 +409,34 @@ In order to use a custom plugin, just reference it in the associated dataset JSO
 
 The settings below are optional keys of the `qualx-conf.yaml` that is passed with `--qualx_config` to prediction, or to the qualification tool when it estimates speedups with QualX.
 
+#### App-level Prediction
+
+By default, QualX predicts a speedup for each SQL and rolls the SQLs up to their app. With `aggregation: app`, it instead
+predicts from one row of features per app, and the prediction is the app's speedup:
+```yaml
+aggregation: app  # default: sql
+```
+
+In this case, there is no rollup of per-SQL predictions, and the app's speedup is the model's prediction.
+
+The app-level features are derived from the totals of its SQLs: the sums, minima and maxima of their task metrics, and the per-task means, ratios and bandwidths that follow from those totals.
+
+Note that the app-level features are not filtered. The qualification tool filter, `qual_tool_filter`, applies to the rows per SQL only, and the row of an app is extracted from all of its SQLs before filtering, as with the filter `none`.
+
+Featurizers that describe single SQLs, such as `hash_plan.py`, are skipped.
+
 #### Raw Features
 
 Prediction writes the raw feature rows that it predicted from, with their column types, beside `features.csv`:
-- `xgboost_predictions/raw_features.parquet`: one row per SQL.
+- `xgboost_predictions/raw_features.parquet`: one row per SQL, with `aggregation: sql`.
+- `xgboost_predictions/raw_features_app.parquet`: one row per app, with `aggregation: app`.
+
+To also write the rows of the other level, list the levels:
+```yaml
+feature_levels: [sql, app]
+```
+
+Each level is extracted from the profiler output separately.
 
 #### Model ID
 
@@ -461,7 +485,7 @@ from spark_rapids_tools.tools.qualx.qualx_main import featurize, predict_feature
 
 qual_output = '/path/to/qual_output'
 
-# the raw feature rows of the apps in a qualification output
+# the raw feature rows of the apps in a qualification output: level is 'sql' (the default) or 'app'
 features = featurize('onprem', qual_output, config='qualx-conf.yaml', qual_handlers=[QualCore(qual_output)])
 
 # the prediction for each row, and the prediction for each app

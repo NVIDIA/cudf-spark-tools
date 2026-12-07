@@ -16,13 +16,17 @@
 
 import os
 import types
+from unittest.mock import MagicMock
 
+import numpy as np
 import pytest  # pylint: disable=import-error
 import pandas as pd
 
 from spark_rapids_tools.tools.qualx import qualx_main
 from spark_rapids_tools.tools.qualx.calibration import Calibration
 from spark_rapids_tools.tools.qualx.config import default_config_path, get_config
+from spark_rapids_tools.tools.qualx.model import LOG_LABEL
+from spark_rapids_tools.tools.qualx.preprocess import expected_raw_features, impute
 from spark_rapids_tools.tools.qualx.qualx_main import (
     _get_model_path,
     _get_model,
@@ -92,7 +96,6 @@ def app_predictions() -> pd.DataFrame:
         'sqlID': [-1, -1],
         'scaleFactor': [1, 1],
         'Duration': [800, 2400],
-        'fraction_supported': [1.0, 0.5],
         'description': ['', ''],
         'appWallTime': [1000, 3000],
         'y_pred': [2.0, 3.0],
@@ -233,6 +236,10 @@ class TestMain(SparkRapidsToolsUT):
             'appDuration_pred', 'speedup'
         ])
 
+        # zero durations yield 0.0 rather than NaN for fraction_supported
+        zero_results = results.iloc[[2]].assign(appDuration=0, Duration=0, Duration_pred=0, Duration_supported=0)
+        assert _compute_summary(zero_results)['fraction_supported'].tolist() == [0.0]
+
     def test_add_entries_for_missing_apps(self):
         """Test _add_entries_for_missing_apps"""
         # Create sample data
@@ -356,10 +363,20 @@ class TestMain(SparkRapidsToolsUT):
         assert summary['speedup'].tolist() == [2.0, 1.5]
         assert summary['appDuration'].tolist() == [1000, 3000]
         assert summary['appDuration_pred'].tolist() == [500, 2000]
-        assert summary['fraction_supported'].tolist() == [1.0, 0.5]
+        assert summary['fraction_supported'].tolist() == pytest.approx([0.8, 0.4])
         for col in ['appDuration', 'appDuration_pred', 'Duration', 'Duration_pred', 'Duration_supported']:
             assert pd.api.types.is_integer_dtype(summary[col])
         pd.testing.assert_frame_equal(results, unchanged)
+
+        # overlapping SQLs (Duration > appDuration) cap fraction_supported at 1.0 without altering appDuration,
+        # and zero durations yield 0.0
+        edge = results.copy()
+        edge['appDuration'] = [500, 0]
+        edge['Duration'] = [800, 0]
+        edge['Duration_supported'] = [800.0, 0.0]
+        edge_summary = _compute_app_summary(edge)
+        assert edge_summary['appDuration'].tolist() == [500, 0]
+        assert edge_summary['fraction_supported'].tolist() == pytest.approx([1.0, 0.0])
 
         # the columns of another label
         monkeypatch.setattr(f'{QUALX_MAIN}.get_label', lambda: 'duration_sum')
@@ -652,6 +669,41 @@ class TestMain(SparkRapidsToolsUT):
         _, summary = predict_features(prediction.raw_features['sql'], platform='onprem')
         assert summary['speedup'].tolist() == [2.0, 2.0]
         assert 'modelId' not in summary
+
+    def test_predict_features_app_level_through_predict_model(self, monkeypatch, tmp_path):
+        """Test that app-level predict_features restores fraction_supported after real predict_model drops it"""
+        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'aggregation: app\n')
+        raw_preds = np.array([2.0, 3.0])
+        dummy_model = MagicMock(feature_names=['numTasks_sum'])
+        dummy_model.predict.return_value = np.log(raw_preds) if LOG_LABEL else raw_preds
+        monkeypatch.setattr(f'{QUALX_MAIN}._get_model', lambda *_args, **_kwargs: dummy_model)
+        monkeypatch.setattr(f'{QUALX_MAIN}._get_calib_params', lambda *_args, **_kwargs: None)
+
+        raw_features = pd.DataFrame({
+            'appName': ['app1', 'app2'],
+            'appId': ['id1', 'id2'],
+            'appDuration': [1000, 3000],
+            'sqlID': [-1, -1],
+            'scaleFactor': [1, 1],
+            'Duration': [800, 2400],
+            'fraction_supported': [1.0, 0.5],
+            'description': ['', ''],
+            'runType': ['CPU', 'CPU'],
+            'sparkRuntime': ['SPARK', 'SPARK'],
+            'numTasks_sum': [10.0, 20.0],
+        })
+
+        try:
+            get_config(config_path)
+            raw_features = impute(raw_features, expected_raw_features())
+            predictions, summary = predict_features(raw_features, platform='onprem', config=config_path)
+            assert 'fraction_supported' not in predictions.columns
+            assert summary['appId'].tolist() == ['id1', 'id2']
+            assert summary['fraction_supported'].tolist() == pytest.approx([0.8, 0.4])
+            assert summary['speedup'].tolist() == pytest.approx([2.0, 1.5])
+            assert summary['appDuration_pred'].tolist() == [500, 2000]
+        finally:
+            get_config(reload=True)  # reload config
 
     def test_predict_cli_passes_config(self, prediction, monkeypatch, tmp_path):
         """Test that _predict_cli forwards its config to predict rather than resetting to the default config"""

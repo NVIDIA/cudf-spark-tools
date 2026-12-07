@@ -71,7 +71,7 @@ class TestQualxConfig(SparkRapidsToolsUT):
     def test_calibration(self, qualx_config_params):
         """Test that calibration is a path with optional args"""
         assert QualxConfig(**qualx_config_params).calibration is None
-        args = {'c0': 0.51, 'c1': 1.0, 'c2': 2.52, 'direction': 'inverse', 'floor': 0.5}
+        args = {'c0': 1.96, 'c1': 1.0, 'c2': -4.94, 'floor': 0.5}
         for calibration in [{'path': 'power.py'}, {'path': 'power.py', 'args': args}, {'path': 'x.py', 'args': None}]:
             assert QualxConfig(**qualx_config_params, calibration=calibration).calibration == calibration
 

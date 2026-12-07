@@ -73,67 +73,30 @@ def _plugin_path(tmp_path):
 class TestPowerCalibration(SparkRapidsToolsUT):
     """Test class for the built-in power calibration"""
 
-    def test_forward(self, power):
+    def test_power(self, power):
         speedup = pd.Series([0.5, 1.0, 2.0, 4.0], index=[3, 5, 7, 11])
         calibrated = power.calibrate(speedup, c0=1.2, c1=1.5, c2=0.1)
         assert calibrated.index.equals(speedup.index)
         np.testing.assert_allclose(calibrated, 1.2 * speedup ** 1.5 + 0.1)
-        # forward is the default direction
-        forward = power.calibrate(speedup, c0=1.2, c1=1.5, c2=0.1, direction='forward')
-        pd.testing.assert_series_equal(calibrated, forward)
         # the default args keep the speedups, as floats
         pd.testing.assert_series_equal(power.calibrate(pd.Series([1, 2, 3])), pd.Series([1.0, 2.0, 3.0]))
-
-    def test_inverse(self, power):
-        speedup = pd.Series([0.71, 1.0, 2.52, 6.0], index=[3, 5, 7, 11])
-        calibrated = power.calibrate(speedup, c0=0.51, c1=1.3, c2=0.2, direction='inverse')
-        assert calibrated.index.equals(speedup.index)
-        np.testing.assert_allclose(calibrated, ((speedup - 0.2) / 0.51) ** (1 / 1.3))
-
-    def test_inverse_of_forward(self, power):
-        """Test that the two directions undo each other, where neither result is floored"""
-        rng = np.random.default_rng(0)
-        args = {'c0': 0.51, 'c1': 1.3, 'c2': 0.2, 'floor': 0.01}
-        speedup = pd.Series(rng.uniform(0.05, 20.0, 500))
-        forward = power.calibrate(speedup, **args, direction='forward')
-        np.testing.assert_allclose(power.calibrate(forward, **args, direction='inverse'), speedup, rtol=1e-9)
-
-        # and from the range of the curve, which starts above c2
-        in_range = pd.Series(rng.uniform(0.25, 20.0, 500))
-        inverse = power.calibrate(in_range, **args, direction='inverse')
-        np.testing.assert_allclose(power.calibrate(inverse, **args, direction='forward'), in_range, rtol=1e-9)
 
     def test_keeps_the_order_of_the_speedups(self, power):
         """Test that a curve with positive c0 and c1 never ranks a lower predicted speedup above a higher one"""
         speedup = pd.Series(np.linspace(0.05, 20.0, 400))
-        for direction in ['forward', 'inverse']:
-            calibrated = power.calibrate(speedup, c0=0.51, c1=1.3, c2=0.2, direction=direction, floor=0.5)
-            assert calibrated.is_monotonic_increasing
+        calibrated = power.calibrate(speedup, c0=0.51, c1=1.3, c2=-0.2, floor=0.5)
+        assert calibrated.is_monotonic_increasing
 
     def test_floor(self, power):
-        # forward: results under the floor take the floor
+        # results under the floor take the floor
         calibrated = power.calibrate(pd.Series([0.1, 0.6, 1.0]), c2=-0.5, floor=0.25)
         assert calibrated.tolist() == [0.25, 0.25, 0.5]
-        # inverse: speedups under the range of the curve have no inverse, and take the floor
-        calibrated = power.calibrate(pd.Series([0.1, 0.2, 0.3, 1.2]), c0=0.5, c2=0.2, direction='inverse', floor=0.5)
-        assert calibrated.tolist() == pytest.approx([0.5, 0.5, 0.5, 2.0])
         # the default floor
         assert power.calibrate(pd.Series([0.0, 0.001])).tolist() == [0.01, 0.01]
-        assert power.calibrate(pd.Series([-3.0]), direction='inverse').tolist() == [0.01]
 
         for floor in [0, -0.5]:
             with pytest.raises(ValueError, match='floor must be positive'):
                 power.calibrate(pd.Series([1.0]), floor=floor)
-
-    def test_invalid_args(self, power):
-        speedup = pd.Series([1.0, 2.0])
-        with pytest.raises(ValueError, match='direction must be one of'):
-            power.calibrate(speedup, direction='backward')
-        # the inverse divides by c0, and takes the root of c1
-        for args in [{'c0': 0}, {'c1': 0}, {'c0': 0.0, 'c1': 0.0}]:
-            with pytest.raises(ValueError, match='needs non-zero c0 and c1'):
-                power.calibrate(speedup, **args, direction='inverse')
-            assert power.calibrate(speedup, **args, c2=1.5, direction='forward').notna().all()
 
 
 class TestCalibration(SparkRapidsToolsUT):
@@ -141,7 +104,7 @@ class TestCalibration(SparkRapidsToolsUT):
 
     def test_load(self):
         get_config(reload=True)
-        args = {'c0': 0.5, 'c2': 0.2, 'direction': 'inverse', 'floor': 0.5}
+        args = {'c0': 2.0, 'c2': -0.4, 'floor': 0.5}
         calibration = Calibration.load('power.py', args)
         assert calibration.name == 'power'
         assert calibration.args == args
@@ -162,7 +125,7 @@ class TestCalibration(SparkRapidsToolsUT):
     def test_load_invalid(self, tmp_path):
         get_config(reload=True)
         # the args are checked against the plugin when it is loaded
-        for args in [{'c3': 0.0}, {'c0': 0.5, 'exponent': 2.0}, {'speedup': 1.0}]:
+        for args in [{'c3': 0.0}, {'c0': 0.5, 'exponent': 2.0}, {'direction': 'inverse'}, {'speedup': 1.0}]:
             with pytest.raises(ValueError, match='does not accept the args'):
                 Calibration.load('power.py', args)
 
@@ -214,7 +177,7 @@ class TestCalibration(SparkRapidsToolsUT):
     def test_apply_rejects_one_invalid_speedup(self):
         """Test that one speedup the plugin cannot calibrate fails the batch: here, a missing prediction"""
         get_config(reload=True)
-        calibration = Calibration.load('power.py', {'c0': 0.5, 'direction': 'inverse'})
+        calibration = Calibration.load('power.py', {'c0': 2.0})
         with pytest.raises(ValueError, match='must return finite, positive speedups'):
             calibration.apply(pd.Series([1.0, np.nan, 3.0]))
 
@@ -254,7 +217,7 @@ class TestCalibration(SparkRapidsToolsUT):
         assert qualx_config_mod._config is None  # pylint: disable=protected-access
 
         # Built-in calibration
-        spec = {'path': 'power.py', 'args': {'c0': 0.5, 'c2': 0.2, 'direction': 'inverse', 'floor': 0.7}}
+        spec = {'path': 'power.py', 'args': {'c0': 2.0, 'c2': -0.4, 'floor': 0.7}}
         calibrated = calibrate_speedups(speedups, spec)
         assert calibrated.index.tolist() == [7, 3, 5]
         assert calibrated.tolist() == pytest.approx([0.7, 3.6, 11.6])

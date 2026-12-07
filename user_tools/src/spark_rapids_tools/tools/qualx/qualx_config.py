@@ -105,7 +105,7 @@ class QualxConfig(BaseConfig):
         ),
         examples=[{
             'path': 'power.py',
-            'args': {'c0': 0.51, 'c1': 1.0, 'c2': 2.52, 'direction': 'inverse', 'floor': 0.5},
+            'args': {'c0': 1.96, 'c1': 1.0, 'c2': -4.94, 'floor': 0.5},
         }])
 
     model_id: Optional[str] = Field(

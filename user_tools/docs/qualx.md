@@ -432,7 +432,7 @@ It can be a built-in calibration, or a custom plugin that adheres to the interfa
 ```yaml
 calibration:
   path: power.py  # a built-in under calibrations/, or the path of a custom plugin file
-  args: {c0: 0.51, c1: 1.0, c2: 2.52, direction: inverse, floor: 0.5}
+  args: {c0: 1.96, c1: 1.0, c2: -4.94, floor: 0.5}
 ```
 
 The calibration is applied to the speedup of each app, after any rollup of its SQLs. The calibrated speedup is the
@@ -441,11 +441,7 @@ The calibration is applied to the speedup of each app, after any rollup of its S
 `per_app.csv` keeps the speedup from before the calibration as the column `speedup_raw`. Without a
 `calibration`, the two columns are equal. An app without a prediction keeps the default speedup in both.
 
-The built-in `power.py` is a power function of the predicted speedup, or its inverse:
-- `direction: forward` (default): `max(c0 * raw_speedup^c1 + c2, floor)`, for a curve that was fitted from predicted to
-  measured speedups.
-- `direction: inverse`: `max(((raw_speedup - c2) / c0)^(1 / c1), floor)`, for a curve that was fitted from measured to
-  predicted speedups.
+The built-in `power.py` applies a power function of the predicted speedup: `max(c0 * raw_speedup^c1 + c2, floor)`.
 
 A plugin is a Python file with one function, which returns a finite, positive speedup for each speedup it is given:
 ```python

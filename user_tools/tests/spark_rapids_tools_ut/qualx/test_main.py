@@ -50,11 +50,11 @@ xgboost: {}
 """
 
 
-# the settings of a calibration that maps a speedup s to (s - 0.2) / 0.5, and to 0.5 at the least
+# the settings of a calibration that maps a speedup s to 2.0 * s - 0.4, and to 0.5 at the least
 CALIBRATION = """
 calibration:
   path: power.py
-  args: {c0: 0.5, c2: 0.2, direction: inverse, floor: 0.5}
+  args: {c0: 2.0, c2: -0.4, floor: 0.5}
 """
 
 
@@ -84,9 +84,9 @@ def sql_predictions() -> pd.DataFrame:
 
 @pytest.fixture(name='calibration')
 def _calibration():
-    """A calibration that maps a speedup s to (s - 0.2) / 0.5, and to 0.5 at the least."""
+    """A calibration that maps a speedup s to 2.0 * s - 0.4, and to 0.5 at the least."""
     get_config(reload=True)
-    return Calibration.load('power.py', {'c0': 0.5, 'c2': 0.2, 'direction': 'inverse', 'floor': 0.5})
+    return Calibration.load('power.py', {'c0': 2.0, 'c2': -0.4, 'floor': 0.5})
 
 
 @pytest.fixture(name='prediction')

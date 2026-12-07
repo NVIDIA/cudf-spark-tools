@@ -21,7 +21,7 @@ correct for model bias by adjusting the predictions coming out of the model. The
 
     calibration:
       path: power.py     # a built-in under calibrations/, or the path of a plugin file
-      args: {c0: 0.51, c1: 1.0, c2: 2.52, direction: inverse, floor: 0.5}
+      args: {c0: 1.96, c1: 1.0, c2: -4.94, floor: 0.5}
 
 A plugin is a Python file with one function:
 

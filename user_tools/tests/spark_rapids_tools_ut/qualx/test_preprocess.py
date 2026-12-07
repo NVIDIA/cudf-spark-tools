@@ -33,6 +33,22 @@ from spark_rapids_tools.tools.qualx.preprocess import (
 )
 from ..conftest import SparkRapidsToolsUT
 
+# a config with the required settings, and the plugins that a test is about
+CONFIG = """
+datasets: datasets
+featurizers: {featurizers}
+modifiers: {modifiers}
+split_functions: split_train_val.py
+model_type: xgboost
+xgboost: {{}}
+"""
+
+
+def write_config(path, featurizers=('default.py',), modifiers=()) -> str:
+    """Write a config with the given plugins to the path, and return the path as get_config takes it."""
+    path.write_text(CONFIG.format(featurizers=list(featurizers), modifiers=list(modifiers)), encoding='utf-8')
+    return str(path)
+
 
 class TestPreprocess(SparkRapidsToolsUT):
     """Test class for qualx_preprocess module"""
@@ -148,6 +164,62 @@ class TestPreprocess(SparkRapidsToolsUT):
                 result2 = get_modifiers()
                 mock_load_plugin.assert_not_called()
                 assert result == result2
+
+    def test_get_featurizers_follows_config(self, tmp_path):
+        """Test that the featurizers are cached for the loaded config, and loaded again after the config is"""
+        one_path = write_config(tmp_path / 'one.yaml', featurizers=['default.py'])
+        two_path = write_config(tmp_path / 'two.yaml', featurizers=['default.py', 'hash_plan.py'])
+        try:
+            get_config(one_path)
+            one = get_featurizers()
+            assert [f.__name__ for f in one] == ['default']
+            assert 'hash' not in expected_raw_features()
+
+            # the same config: the cached list, without loading the plugins again
+            with patch('spark_rapids_tools.tools.qualx.preprocess.load_plugin') as mock_load_plugin:
+                assert get_featurizers() is one
+                get_config(one_path)
+                assert get_featurizers() is one
+                mock_load_plugin.assert_not_called()
+
+            # a config from another path: its featurizers, without a reload
+            get_config(two_path)
+            two = get_featurizers()
+            assert two is not one
+            assert [f.__name__ for f in two] == ['default', 'hash_plan']
+            assert get_featurizers() is two
+            assert 'hash' in expected_raw_features()
+
+            # and back to the first config, which is loaded again
+            get_config(one_path)
+            again = get_featurizers()
+            assert again is not one
+            assert [f.__name__ for f in again] == ['default']
+            assert get_featurizers(reload=True) is not again
+        finally:
+            get_config(reload=True)  # reload config
+        assert [f.__name__ for f in get_featurizers()] == ['default', 'hash_plan']
+
+    def test_get_modifiers_follows_config(self, tmp_path):
+        """Test that the modifiers are cached for the loaded config, and loaded again after the config is"""
+        with_path = write_config(tmp_path / 'with.yaml', modifiers=['align_sql_id.py'])
+        without_path = write_config(tmp_path / 'without.yaml')
+        try:
+            get_config(with_path)
+            modifiers = get_modifiers()
+            assert [m.__name__ for m in modifiers] == ['align_sql_id']
+            assert get_modifiers() is modifiers
+
+            get_config(without_path)
+            assert get_modifiers() == []
+
+            get_config(with_path)
+            again = get_modifiers()
+            assert again is not modifiers
+            assert [m.__name__ for m in again] == ['align_sql_id']
+        finally:
+            get_config(reload=True)  # reload config
+        assert get_modifiers() == []
 
     def test_infer_app_meta(self):
         # Test infer_app_meta function

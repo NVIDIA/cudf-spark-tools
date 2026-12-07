@@ -43,7 +43,9 @@ PREPROCESSED_FILE = 'preprocessed.parquet'
 logger = get_logger(__name__)
 
 _featurizers = None  # global cache of featurizers
+_featurizers_config = None  # the config that the featurizers were loaded for
 _modifiers = None  # global cache of modifiers
+_modifiers_config = None  # the config that the modifiers were loaded for
 
 
 def get_alignment() -> pd.DataFrame:
@@ -85,27 +87,30 @@ def get_alignment() -> pd.DataFrame:
 
 
 def get_featurizers(reload: bool = False) -> List[Callable[[pd.DataFrame], pd.DataFrame]]:
-    """Lazily load featurizer modules, using global cache."""
-    global _featurizers  # pylint: disable=global-statement
-    if _featurizers is not None and not reload:
+    """Lazily load featurizer modules, using global cache. The cache is rebuilt when the config is reloaded."""
+    global _featurizers, _featurizers_config  # pylint: disable=global-statement
+    config = get_config()
+    if _featurizers is not None and _featurizers_config is config and not reload:
         return _featurizers
 
     # get absolute paths for featurizers
-    featurizer_paths = get_config().featurizers
+    featurizer_paths = config.featurizers
     abs_paths = [get_abs_path(f, 'featurizers') for f in featurizer_paths]
 
     # load featurizers
     _featurizers = [load_plugin(f) for f in abs_paths]
+    _featurizers_config = config
     return _featurizers
 
 
 def get_modifiers(reload: bool = False) -> List[Callable[[pd.DataFrame], pd.DataFrame]]:
-    """Lazily load modifier modules, using global cache."""
-    global _modifiers  # pylint: disable=global-statement
-    if _modifiers is not None and not reload:
+    """Lazily load modifier modules, using global cache. The cache is rebuilt when the config is reloaded."""
+    global _modifiers, _modifiers_config  # pylint: disable=global-statement
+    config = get_config()
+    if _modifiers is not None and _modifiers_config is config and not reload:
         return _modifiers
 
-    modifier_paths = get_config().modifiers
+    modifier_paths = config.modifiers
     if not modifier_paths:
         return []
 
@@ -113,6 +118,7 @@ def get_modifiers(reload: bool = False) -> List[Callable[[pd.DataFrame], pd.Data
 
     # load modifiers
     _modifiers = [load_plugin(f) for f in abs_paths]
+    _modifiers_config = config
     return _modifiers
 
 

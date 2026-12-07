@@ -374,7 +374,8 @@ class Qualification(QualificationCore):
         """
         Use the speedup threshold argument, if set, as the lower bound of the eligibility
         condition on the estimated GPU speedup. The bound is otherwise the one in qualification-conf.yaml.
-        The speedup categories start at the threshold, and their other bounds stay as configured.
+        The speedup categories start at the threshold; any configured category bound below the threshold
+        is raised to the threshold, and bounds above it stay as configured.
         """
         threshold = self.ctxt.get_ctxt('speedupThreshold')
         if threshold is None:

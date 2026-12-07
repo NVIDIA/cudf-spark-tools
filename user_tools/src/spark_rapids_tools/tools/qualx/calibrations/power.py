@@ -15,8 +15,8 @@
 """
 Calibration: a power function of the predicted speedup, or its inverse.
 
-    forward:  max(c0 * speedup^c1 + c2, floor)
-    inverse:  max(((speedup - c2) / c0)^(1 / c1), floor)
+    forward:  max(c0 * raw_speedup^c1 + c2, floor)
+    inverse:  max(((raw_speedup - c2) / c0)^(1 / c1), floor)
 
 The forward direction applies a curve that was fitted from predicted to measured speedups.
 The inverse direction applies a curve that was fitted from measured to predicted speedups.

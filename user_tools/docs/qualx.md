@@ -442,9 +442,9 @@ The calibration is applied to the speedup of each app, after any rollup of its S
 `calibration`, the two columns are equal. An app without a prediction keeps the default speedup in both.
 
 The built-in `power.py` is a power function of the predicted speedup, or its inverse:
-- `direction: forward` (default): `max(c0 * speedup^c1 + c2, floor)`, for a curve that was fitted from predicted to
+- `direction: forward` (default): `max(c0 * raw_speedup^c1 + c2, floor)`, for a curve that was fitted from predicted to
   measured speedups.
-- `direction: inverse`: `max(((speedup - c2) / c0)^(1 / c1), floor)`, for a curve that was fitted from measured to
+- `direction: inverse`: `max(((raw_speedup - c2) / c0)^(1 / c1), floor)`, for a curve that was fitted from measured to
   predicted speedups.
 
 A plugin is a Python file with one function, which returns a finite, positive speedup for each speedup it is given:

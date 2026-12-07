@@ -39,7 +39,9 @@ def with_speedup_threshold(props: dict, threshold: float) -> dict:
     """
     Return a copy of the speedup category properties, with the given speedup threshold in place of the
     configured one. Eligibility for qualification uses this threshold as the lower bound. The 'Not Applicable'
-    category applies to any speedup below the threshold. The other bounds remain as configured.
+    category applies to any speedup below the threshold. Any other configured category bound below the
+    threshold is raised to the threshold (making categories below it empty), while bounds above the
+    threshold remain as configured.
 
     Example:
     with_speedup_threshold(props, 1.5)['strategies']['spark']['categories'] = [

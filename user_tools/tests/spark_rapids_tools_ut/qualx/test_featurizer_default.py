@@ -44,9 +44,10 @@ def _rows(**cols) -> pd.DataFrame:
     return pd.DataFrame([{k: v(sql_id) if callable(v) else v for k, v in cols.items()} for sql_id in SQL_IDS])
 
 
-def _write_app(root: str, app_id: str, ds_mode: str) -> list:
+def _write_app(root: str, app_id: str, ds_mode: str, edit=None) -> list:
     """Write minimal profiler CSVs for one app (one job, stage and plan node per SQL); return its toc rows.
 
+    edit, when given, is called with the dict of tables (name -> DataFrame) before they are written.
     ds_mode controls data_source_information.csv: 'absent', 'zero_byte', 'header_only', 'scans', 'malformed'
     (missing scan_time), 'unparseable' (a row with extra fields) or 'truncated' (a row missing decode_time).
     """
@@ -81,7 +82,10 @@ def _write_app(root: str, app_id: str, ds_mode: str) -> list:
     elif ds_mode == 'header_only':
         tables['data_source_information'] = pd.DataFrame(columns=['sqlID', 'scan_time', 'data_size', 'decode_time'])
 
-    app_dir = os.path.join(root, app_id)
+    if edit is not None:
+        edit(tables)
+
+    app_dir = os.path.join(root, app_id.strip())
     os.makedirs(app_dir)
     paths = {name: os.path.join(app_dir, f'{name}.csv') for name in tables}
     for name, tbl in tables.items():
@@ -95,12 +99,13 @@ def _write_app(root: str, app_id: str, ds_mode: str) -> list:
     return [{'filepath': p, 'ds_name': 'test', 'appId': app_id, 'table_name': n} for n, p in paths.items()]
 
 
-def _extract(tmp_path, apps: dict, qualtool_filter: str = None) -> pd.DataFrame:
-    toc = pd.DataFrame([row for app_id, mode in apps.items() for row in _write_app(str(tmp_path), app_id, mode)])
+def _extract(tmp_path, apps: dict, qualtool_filter: str = None, edit=None) -> pd.DataFrame:
+    toc = pd.DataFrame([row for app_id, mode in apps.items()
+                        for row in _write_app(str(tmp_path), app_id, mode, edit=edit)])
     node_level_supp = None
     if qualtool_filter == 'stage':
         # the qualification path: every plan node (nodeID 1) is supported
-        node_level_supp = pd.DataFrame([{'App ID': app_id, 'SQL ID': sql_id, 'SQL Node Id': 1,
+        node_level_supp = pd.DataFrame([{'App ID': app_id.strip(), 'SQL ID': sql_id, 'SQL Node Id': 1,
                                          'Exec Is Supported': True} for app_id in apps for sql_id in SQL_IDS])
     return extract_raw_features(toc, node_level_supp=node_level_supp, qualtool_filter=qualtool_filter)
 
@@ -115,12 +120,22 @@ def _ds_features(features: pd.DataFrame) -> dict:
             for row in features.itertuples()}
 
 
+def _drop_table_for(app_id: str, table: str):
+    """Return an edit hook that removes one table from the CSVs written for the given app only."""
+    def edit(tables):
+        if tables['application_information']['appId'].iloc[0] == app_id:
+            del tables[table]
+    return edit
+
+
 @pytest.mark.filterwarnings('error::FutureWarning')
 class TestDefaultFeaturizer(SparkRapidsToolsUT):
     """Test data source features produced by extract_raw_features."""
 
     @pytest.fixture(autouse=True)
-    def reload_config(self):
+    def reload_config(self, monkeypatch):
+        # Restore the previous cached config along with any environment changes.
+        monkeypatch.setattr('spark_rapids_tools.tools.qualx.config._config', None)
         get_config(reload=True)
 
     def test_data_source_columns_match_core_report(self):
@@ -160,3 +175,80 @@ class TestDefaultFeaturizer(SparkRapidsToolsUT):
         assert all('for app-bad. Reason:' in msg and 'data_source_information' in msg for msg in fallbacks)
         if bad_mode == 'unparseable':
             assert all('Expected 4 fields in line 3, saw 6' in msg for msg in fallbacks)
+
+    def test_missing_app_info_falls_back_per_app(self, tmp_path, caplog):
+        # previously KeyError: 'appId' for the whole batch
+        features = _extract(tmp_path, {'app-ok': 'absent', 'app-bad': 'absent'},
+                            edit=_drop_table_for('app-bad', 'application_information'))
+        assert set(features['appId']) == {'app-ok'}
+        assert any('app-bad' in r.getMessage() and 'application_information' in r.getMessage()
+                   for r in caplog.records)
+
+    def test_header_only_app_info_falls_back_per_app(self, tmp_path):
+        # previously IndexError at app_info['appId'].iloc[0]
+        def edit(tables):
+            tables['application_information'] = tables['application_information'].iloc[0:0]
+
+        features = _extract(tmp_path, {'app-ok': 'absent'})
+        assert set(features['appId']) == {'app-ok'}
+        assert _extract(tmp_path / 'bad', {'app-bad': 'absent'}, edit=edit).empty
+
+    def test_empty_failure_reason_is_not_aborted(self, tmp_path):
+        # previously ValueError: Cannot mask with non-boolean array containing NA / NaN values
+        def edit(tables):
+            tables['failed_jobs'] = pd.DataFrame([
+                {'jobID': 0, 'jobResult': 'JobFailed', 'failureReason': None},
+                {'jobID': 1, 'jobResult': 'JobFailed', 'failureReason': 'Job aborted due to stage failure'}])
+
+        features = _extract(tmp_path, {'app-1': 'absent'}, edit=edit)
+        # sqlID 1 belongs to the aborted job and is dropped, sqlID 0 has an empty reason and stays
+        assert list(features['sqlID']) == [0]
+
+    def test_all_empty_failure_reasons_are_not_aborted(self, tmp_path):
+        # an all-empty column is read back from csv as float NaN, where .str raises AttributeError
+        def edit(tables):
+            tables['failed_jobs'] = pd.DataFrame([
+                {'jobID': 0, 'jobResult': 'JobFailed', 'failureReason': None},
+                {'jobID': 1, 'jobResult': 'JobFailed', 'failureReason': None}])
+
+        features = _extract(tmp_path, {'app-1': 'absent'}, edit=edit)
+        assert set(features['appId']) == {'app-1'}
+        assert list(features['sqlID']) == [0, 1]
+
+    def test_failed_tasks_without_sql_to_stage(self, tmp_path):
+        # previously KeyError on sql_to_stage[['stageId', 'sqlID']]
+        def edit(tables):
+            tables['failed_tasks'] = pd.DataFrame([{'stageId': 0, 'attempt': 1}])
+            del tables['sql_to_stage_information']
+
+        features = _extract(tmp_path, {'app-1': 'absent'}, edit=edit)
+        assert set(features['appId']) == {'app-1'}
+        assert (features['failed_tasks'] == 0).all()
+
+    @pytest.mark.parametrize('label, qualtool_filter', [(None, None), (None, 'stage'), ('duration_sum', None)])
+    @pytest.mark.parametrize('padded_tables', [
+        ('application_information',), ('sql_level_aggregated_task_metrics',),
+        ('sql_duration_and_executor_cpu_time_percent',),
+        ('application_information', 'sql_level_aggregated_task_metrics', 'sql_duration_and_executor_cpu_time_percent')])
+    def test_app_id_with_whitespace(self, tmp_path, monkeypatch, label, qualtool_filter, padded_tables):
+        # an appId padded with spaces must join with the tables that were already stripped
+        if label:
+            monkeypatch.setenv('QUALX_LABEL', label)
+            get_config(reload=True)
+        padded = ' app-1 '
+
+        def edit(tables):
+            id_columns = {'application_information': 'appId', 'sql_level_aggregated_task_metrics': 'appID',
+                          'sql_duration_and_executor_cpu_time_percent': 'App ID'}
+            for table in padded_tables:
+                tables[table][id_columns[table]] = padded
+            tables['failed_tasks'] = pd.DataFrame([{'stageId': 0, 'attempt': 0}, {'stageId': 0, 'attempt': 1}])
+            tables['data_source_information'] = pd.DataFrame(
+                SCANS, columns=['sqlID', 'nodeId', 'scan_time', 'data_size', 'decode_time']).assign(format='Parquet')
+
+        features = _extract(tmp_path, {'app-1': 'absent'}, qualtool_filter, edit=edit)
+        assert set(features['appId']) == {'app-1'}
+        by_sql = features.set_index('sqlID')
+        assert by_sql.loc[0, 'failed_tasks'] == 2
+        assert by_sql.loc[0, 'scan_time'] == 40.0
+        assert features['appDuration'].notna().all()

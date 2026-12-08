@@ -1,6 +1,23 @@
 
 <br/>
 
+## Release [v26.10.5](https://github.com/NVIDIA/cudf-spark-tools/tree/v26.10.5)
+Generated on 2026-12-08
+### Build and CI/CD
+
+- Bump pylint from 3.3.7 to 4.0.9 in /user_tools ([#2209](https://github.com/NVIDIA/cudf-spark-tools/pull/2209))
+- Bump certifi from 2025.6.15 to 2026.10.19 in /user_tools ([#2203](https://github.com/NVIDIA/cudf-spark-tools/pull/2203))
+
+### User Tools
+
+- Fix ShellCheck 0.12 recursive copy warning ([#2244](https://github.com/NVIDIA/cudf-spark-tools/pull/2244))
+- [BUG] QualX featurizer: fall back per app on missing app info, tolerate empty failureReason and missing sql_to_stage, normalize appId ([#2241](https://github.com/NVIDIA/cudf-spark-tools/pull/2241))
+- Use "driver" or "primary" instead of "master" in comments and CLI help text ([#2234](https://github.com/NVIDIA/cudf-spark-tools/pull/2234))
+- [BUG] QualX: load the runtime-specific model when all input logs share one runtime ([#2240](https://github.com/NVIDIA/cudf-spark-tools/pull/2240))
+
+
+<br/>
+
 ## Release [v26.10.4](https://github.com/NVIDIA/cudf-spark-tools/tree/v26.10.4)
 Generated on 2026-12-01
 - no changes

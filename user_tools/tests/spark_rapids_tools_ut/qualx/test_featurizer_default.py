@@ -750,9 +750,10 @@ class TestDefaultFeaturizerDataSource(SparkRapidsToolsUT):
         assert by_sql.loc[0, 'scan_time'] == 40.0
         assert features['appDuration'].notna().all()
 
-    def test_app_level_deduplicates_multi_row_executor_info(self, tmp_path):
-        """Multiple executor_information rows must not double-count SQL metrics during app-level reduction."""
-        single = _extract(tmp_path / 'single', {'app-1': 'scans'}, level='app')
+    @pytest.mark.parametrize('level', ['sql', 'app'])
+    def test_deduplicates_multi_row_executor_info(self, tmp_path, level):
+        """Multiple executor_information rows must not duplicate SQL rows or double-count app-level metrics."""
+        single = _extract(tmp_path / 'single', {'app-1': 'scans'}, level=level)
 
         def add_second_exec_profile(tables):
             second = tables['executor_information'].copy()
@@ -762,6 +763,6 @@ class TestDefaultFeaturizerDataSource(SparkRapidsToolsUT):
                 [tables['executor_information'], second], ignore_index=True
             )
 
-        multi = _extract(tmp_path / 'multi', {'app-1': 'scans'}, level='app', edit=add_second_exec_profile)
+        multi = _extract(tmp_path / 'multi', {'app-1': 'scans'}, level=level, edit=add_second_exec_profile)
 
         pd.testing.assert_frame_equal(multi, single)

@@ -283,8 +283,11 @@ def load_profiles(
     modifiers = get_modifiers()
 
     if level == 'app':
-        # App-level rows cover the whole app and currently do not support filtering.
-        # TODO: in the future, app-level rows can be aggregated from filtered SQL-level rows.
+        # App-level rows cover the whole app and do not apply qual_tool_filter.
+        # TODO: Eventaully we should consider not filtering unsupported stages/ops out of raw features before
+        # they reach the model. Instead we could emit explicit 'supported' indicators per stage or op. Then
+        # the Qualification method can decide what to do with it: rule-based qualification can still filter
+        # on them, while QualX models could consume them directly as features.
         qual_tool_filter = 'none'
         # Skip featurizers that do not produce app-level rows.
         skipped = [f.__name__ for f in featurizers if not _supports_level(f)]

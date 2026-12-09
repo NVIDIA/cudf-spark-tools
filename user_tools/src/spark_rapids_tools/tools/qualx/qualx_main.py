@@ -342,9 +342,20 @@ def _compute_summary(results: pd.DataFrame) -> pd.DataFrame:
     return summary
 
 
+def _validate_feature_level(df: pd.DataFrame, level: str) -> None:
+    """Validate that feature/prediction rows match the configured aggregation level."""
+    if level == 'app':
+        if df['appId'].duplicated().any():
+            raise ValueError('App-level prediction needs one feature row per app')
+        if 'sqlID' not in df.columns or not (df['sqlID'] == -1).all():
+            raise ValueError('App-level prediction requires app-level feature rows (sqlID == -1)')
+    elif level == 'sql':
+        if 'sqlID' in df.columns and not (df['sqlID'] >= 0).all():
+            raise ValueError('SQL-level prediction requires SQL-level feature rows (sqlID >= 0)')
+
+
 def _compute_app_summary(results: pd.DataFrame) -> pd.DataFrame:
-    if results['appId'].duplicated().any():
-        raise ValueError('App-level prediction needs one feature row per app')
+    _validate_feature_level(results, 'app')
 
     label = get_label()
     result_cols = [
@@ -801,20 +812,27 @@ def predict(
     default_preds_df = qual_data[1].apply(create_row_with_default_speedup, axis=1)
 
     profile_df = _load_raw_features(platform, qual, qual_data, qual_filter, level)
-    if profile_df.empty:
-        raise ValueError('Data preprocessing resulted in an empty dataset. Speedup predictions will default to 1.0.')
     dataset_name = Path(qual).name
     node_level_supp = qual_data[0]
 
     # raw features at the level of the prediction, and at any other level that the config asks to keep
-    raw_features = {level: profile_df}
+    raw_features = {} if profile_df.empty else {level: profile_df}
     for other_level in cfg.feature_levels or []:
-        if other_level not in raw_features:
+        if other_level != level and other_level not in raw_features:
             try:
-                raw_features[other_level] = _load_raw_features(platform, qual, qual_data, qual_filter, other_level)
+                other_df = _load_raw_features(platform, qual, qual_data, qual_filter, other_level)
+                if not other_df.empty:
+                    raw_features[other_level] = other_df
             except Exception as e:  # pylint: disable=broad-except
                 # these rows are kept for later use, and the prediction does not need them
                 logger.error('Failed to extract %s-level raw features: %s', other_level, e)
+
+    if profile_df.empty:
+        # still write any non-empty raw features at other requested levels (e.g. app-level when SQL stages were
+        # all filtered out) before aborting prediction
+        if output_info:
+            _write_raw_features(raw_features, output_info)
+        raise ValueError('Data preprocessing resulted in an empty dataset. Speedup predictions will default to 1.0.')
 
     filter_str = (
         f'with {qual_tool_filter} filtering'
@@ -839,14 +857,7 @@ def predict(
             features.to_csv(output_file, index=False)
 
             # save the raw features, used by predict_features, with their column types
-            for raw_level, raw_df in raw_features.items():
-                raw_features_info = output_info.get(RAW_FEATURES_FILES[raw_level])
-                if raw_features_info:
-                    logger.debug('Writing %s-level raw features to: %s', raw_level, raw_features_info['path'])
-                    try:
-                        raw_df.to_parquet(raw_features_info['path'], index=False)
-                    except Exception as e:  # pylint: disable=broad-except
-                        logger.error('Failed to write %s-level raw features: %s', raw_level, e)
+            _write_raw_features(raw_features, output_info)
 
             feature_importance, shapley_values = compute_shapley_values(xgb_model, features)
 
@@ -951,11 +962,24 @@ def predict_features(
     cfg = _prediction_config(config)
     if features.empty:
         return pd.DataFrame(), pd.DataFrame()
+    _validate_feature_level(features, cfg.aggregation)
     _, predictions, _ = _predict_raw_features(features, platform, model)
     # predictions is the raw output of predict_model, with one row per input feature row.
     # per_app is always one row per app, either after SQL rollups or matching predictions
     # if the prediction is already at the app-level.
     return predictions, _summarize(predictions, cfg.aggregation)
+
+
+def _write_raw_features(raw_features: Dict[str, pd.DataFrame], output_info: dict) -> None:
+    """Write extracted raw features per aggregation level to parquet files."""
+    for raw_level, raw_df in raw_features.items():
+        raw_features_info = output_info.get(RAW_FEATURES_FILES[raw_level])
+        if raw_features_info:
+            logger.debug('Writing %s-level raw features to: %s', raw_level, raw_features_info['path'])
+            try:
+                raw_df.to_parquet(raw_features_info['path'], index=False)
+            except Exception as e:  # pylint: disable=broad-except
+                logger.error('Failed to write %s-level raw features: %s', raw_level, e)
 
 
 def _prediction_config(config: Optional[str]) -> QualxConfig:

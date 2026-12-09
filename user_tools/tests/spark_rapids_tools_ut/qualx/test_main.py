@@ -270,6 +270,43 @@ class TestMain(SparkRapidsToolsUT):
         assert calls['model'] == expected
         assert calls['calib'] == expected
 
+    def test_mixed_photon_and_spark_rapids_cpu_variants_not_duplicated(self, monkeypatch):
+        """Test that a mixed PHOTON + SPARK_RAPIDS CPU batch sends each CPU app to one model group only."""
+        profile_df = pd.DataFrame({
+            'appId': ['app-photon', 'app-rapids-cpu', 'app-gpu'],
+            'runType': ['CPU', 'CPU', 'GPU'],
+            'sparkRuntime': ['PHOTON', 'SPARK_RAPIDS', 'SPARK_RAPIDS'],
+        })
+        grouped = {}
+        seen_gpu_rows = []
+
+        def fake_get_model(*args):
+            return f'model-{args[2]}'
+
+        def fake_extract(prof_df):
+            seen_gpu_rows.append(prof_df.loc[prof_df['runType'] == 'GPU', 'appId'].tolist())
+            cpu_df = prof_df.loc[prof_df['runType'] == 'CPU'].copy()
+            return cpu_df, ['sparkRuntime'], 'Duration'
+
+        def fake_predict(xgb_model, features, *args):  # pylint: disable=unused-argument
+            grouped[xgb_model] = features['appId'].tolist()
+            return features[['appId']].copy()
+
+        monkeypatch.setattr(qualx_main, '_get_model', fake_get_model)
+        monkeypatch.setattr(qualx_main, '_get_calib_params', lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(qualx_main, 'extract_model_features', fake_extract)
+        monkeypatch.setattr(qualx_main, 'predict_model', fake_predict)
+
+        _, predictions, _ = qualx_main._predict_raw_features(  # pylint: disable=protected-access
+            profile_df, 'databricks-azure'
+        )
+        assert grouped == {
+            'model-PHOTON': ['app-photon'],
+            'model-SPARK_RAPIDS': ['app-rapids-cpu'],
+        }
+        assert seen_gpu_rows == [['app-gpu'], ['app-gpu']]
+        assert predictions['appId'].tolist() == ['app-photon', 'app-rapids-cpu']
+
     def test_calibrate_summary_without_calibration(self, monkeypatch):
         """Test that the raw speedup is the speedup when the config has no calibration"""
         monkeypatch.setattr(f'{QUALX_MAIN}.get_calibration', lambda: None)

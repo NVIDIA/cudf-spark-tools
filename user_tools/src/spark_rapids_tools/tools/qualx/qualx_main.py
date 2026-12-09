@@ -985,7 +985,8 @@ def _predict_raw_features(
             xgb_model = _get_model(platform, None, variant)  # variants only supported for pre-trained platform models
             calib_params = _get_calib_params(platform, None, variant)
             variant_profile_df = profile_df.loc[
-                (profile_df['sparkRuntime'] == variant) | (profile_df['sparkRuntime'] == 'SPARK_RAPIDS')
+                (profile_df['sparkRuntime'] == variant)
+                | ((profile_df['sparkRuntime'] == 'SPARK_RAPIDS') & (profile_df['runType'] == 'GPU'))
             ]
             prediction_groups[xgb_model] = (variant_profile_df, calib_params)
     else:

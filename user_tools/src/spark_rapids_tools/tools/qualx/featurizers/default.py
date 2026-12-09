@@ -231,6 +231,9 @@ def _reduce_to_app(sql_totals: pd.DataFrame, app_cols: List[str]) -> pd.DataFram
         else:
             raise ValueError(f'No app-level reducer for the column {col}')
 
+    # Guard against duplicate rows per (appId, sqlID), e.g. when executor_information has multiple rows
+    # cross-joined in load_app_tables, so SQL totals are not double-counted.
+    sql_totals = sql_totals.drop_duplicates(subset=['appId', 'appName', 'sqlID'], keep='first')
     app_totals = sql_totals.groupby(['appId', 'appName'], as_index=False, sort=False).agg(reducers)
     # an app-level row does not describe a single SQL ID
     app_totals['sqlID'] = -1

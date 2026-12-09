@@ -392,6 +392,9 @@ class TestMain(SparkRapidsToolsUT):
             _compute_app_summary(pd.concat([results, results.iloc[[0]]]))
         with pytest.raises(ValueError, match='one feature row per app'):
             _compute_app_summary(sql_predictions())
+        # a single SQL-level row (sqlID >= 0) is also not an app-level prediction
+        with pytest.raises(ValueError, match='sqlID == -1'):
+            _compute_app_summary(sql_predictions().iloc[[2]])
 
     def test_calibrate_summary_without_calibration(self, monkeypatch):
         """Test that the raw speedup is the speedup when the config has no calibration"""
@@ -595,6 +598,19 @@ class TestMain(SparkRapidsToolsUT):
         with pytest.raises(ValueError, match='No app-level features'):
             predict('onprem', 'qual_output', prediction.output_info, **args)
 
+    def test_predict_exports_app_features_when_sql_features_empty(self, prediction, tmp_path):
+        """Test that with feature_levels: [sql, app], empty SQL features still writes raw_features_app.parquet."""
+        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'feature_levels: [sql, app]\n')
+        prediction.raw_features['sql'] = pd.DataFrame()
+
+        with pytest.raises(ValueError, match='empty dataset'):
+            predict('onprem', 'qual_output', prediction.output_info, config=config_path, qual_handlers=['qual'])
+
+        assert prediction.calls == [('stage', 'sql'), ('stage', 'app')]
+        assert not os.path.exists(prediction.output_info['rawFeatures']['path'])
+        written = pd.read_parquet(prediction.output_info['rawFeaturesApp']['path'])
+        pd.testing.assert_frame_equal(written, prediction.raw_features['app'])
+
     def test_featurize(self, prediction):
         """Test that featurize extracts the raw features at the given level"""
         features = featurize('onprem', 'qual_output', qual_handlers=['qual'])
@@ -669,6 +685,27 @@ class TestMain(SparkRapidsToolsUT):
         _, summary = predict_features(prediction.raw_features['sql'], platform='onprem')
         assert summary['speedup'].tolist() == [2.0, 2.0]
         assert 'modelId' not in summary
+
+    def test_predict_features_rejects_mismatched_aggregation_level(self, monkeypatch, tmp_path):
+        """Test that predict_features validates sqlID / row uniqueness before loading a model."""
+        def fail_predict(*_args, **_kwargs):
+            raise AssertionError('_predict_raw_features should not be called for mismatched feature level')
+
+        monkeypatch.setattr(f'{QUALX_MAIN}._predict_raw_features', fail_predict)
+        app_config = write_config(tmp_path / 'qualx-app.yaml', 'aggregation: app\n')
+        sql_config = write_config(tmp_path / 'qualx-sql.yaml', 'aggregation: sql\n')
+        single_sql_row = pd.DataFrame({'appId': ['id1'], 'sqlID': [0]})
+        duplicate_app_rows = pd.DataFrame({'appId': ['id1', 'id1'], 'sqlID': [-1, -1]})
+        app_row = pd.DataFrame({'appId': ['id1'], 'sqlID': [-1]})
+        try:
+            with pytest.raises(ValueError, match='sqlID == -1'):
+                predict_features(single_sql_row, platform='onprem', config=app_config)
+            with pytest.raises(ValueError, match='one feature row per app'):
+                predict_features(duplicate_app_rows, platform='onprem', config=app_config)
+            with pytest.raises(ValueError, match='sqlID >= 0'):
+                predict_features(app_row, platform='onprem', config=sql_config)
+        finally:
+            get_config(reload=True)  # reload config
 
     def test_predict_features_app_level_through_predict_model(self, monkeypatch, tmp_path):
         """Test that app-level predict_features restores fraction_supported after real predict_model drops it"""

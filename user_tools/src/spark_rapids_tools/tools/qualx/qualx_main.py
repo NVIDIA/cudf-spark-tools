@@ -763,6 +763,8 @@ def predict(
     default_preds_df = qual_data[1].apply(create_row_with_default_speedup, axis=1)
 
     profile_df = _load_raw_features(platform, qual, qual_data, qual_filter)
+    if profile_df.empty:
+        raise ValueError('Data preprocessing resulted in an empty dataset. Speedup predictions will default to 1.0.')
     dataset_name = Path(qual).name
     node_level_supp = qual_data[0]
 
@@ -954,7 +956,7 @@ def _load_raw_features(
         remove_failed_sql=False,
     )
     if profile_df.empty:
-        raise ValueError('Data preprocessing resulted in an empty dataset. Speedup predictions will default to 1.0.')
+        return profile_df
 
     # reset appName to original
     app_id_name_map = qual_tool_output.set_index('App ID')['App Name'].to_dict()

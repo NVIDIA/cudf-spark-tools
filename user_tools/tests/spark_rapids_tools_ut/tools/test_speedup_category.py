@@ -31,6 +31,8 @@ from ..conftest import SparkRapidsToolsUT
 SPEEDUP_COLUMN = 'Estimated GPU Speedup'
 UNSUPPORTED_COLUMN = 'Unsupported Operators Stage Duration Percent'
 SPEEDUP_REASON = 'GPU SpeedUp < Qualifying Threshold (More is qualified)'
+UNSUPPORTED_REASON = f'{UNSUPPORTED_COLUMN} > Qualifying Threshold (Less is qualified)'
+UNPREDICTED_REASON = 'No GPU speedup prediction available'
 
 
 def speedup_category_props() -> dict:
@@ -57,6 +59,8 @@ def speedup_category_props() -> dict:
         'categoryColumnName': 'Estimated GPU Speedup Category',
         'heuristicsColumnName': 'Skip by Heuristics',
         'sparkRuntimeColumnName': 'Spark Runtime',
+        'wasPredictedColumnName': 'wasPredicted',
+        'unpredictedReason': UNPREDICTED_REASON,
         'defaultCategory': 'Not Recommended',
         'strategies': {'spark': strategy(1.3), 'photon': strategy(1.0)},
     }
@@ -239,3 +243,85 @@ class TestSpeedupCategory(SparkRapidsToolsUT):
             fake_qual.wrapper_options = {'speedupThreshold': invalid}
             with pytest.raises(ValueError, match='speedup_threshold must be positive and finite'):
                 Qualification._process_speedup_threshold_arg(fake_qual)  # pylint: disable=protected-access
+
+    @pytest.mark.parametrize('threshold', [None, 1.0, 0.5])
+    def test_unpredicted_apps_are_not_recommended(self, threshold):
+        """Test that apps without a prediction (wasPredicted=False) are never recommended,
+        even at speedup_threshold <= 1.0 or Photon's default 1.0 threshold."""
+        props = speedup_category_props()
+        if threshold is not None:
+            props = with_speedup_threshold(props, threshold)
+        apps = pd.DataFrame({
+            'App ID': ['app1', 'app2', 'app3', 'app4'],
+            'Spark Runtime': ['SPARK', 'PHOTON', 'SPARK', 'PHOTON'],
+            SPEEDUP_COLUMN: [1.0, 1.0, 1.0, 1.0],
+            UNSUPPORTED_COLUMN: [0.0, 0.0, 50.0, 0.0],
+            'Skip by Heuristics': [False, False, False, False],
+            'Not Recommended Reason': [None, '', 'Spill heuristic', ''],
+            'wasPredicted': [False, False, False, True],
+        })
+
+        result = SpeedupCategory(props).build_category_column(apps)
+
+        assert result['Estimated GPU Speedup Category'].tolist() == [
+            'Not Recommended', 'Not Recommended', 'Not Recommended', 'Small',
+        ]
+        assert result['Not Recommended Reason'].tolist() == [
+            UNPREDICTED_REASON,
+            UNPREDICTED_REASON,
+            f'Spill heuristic, {UNPREDICTED_REASON}, {UNSUPPORTED_REASON}',
+            '',
+        ]
+
+    def test_update_apps_with_prediction_info_sets_was_predicted(self, monkeypatch):
+        """Test that Qualification tracks wasPredicted for predicted, fallback, missing, and failed predictions."""
+        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+        import spark_rapids_pytools.rapids.qualification as qual_mod  # pylint: disable=import-outside-toplevel
+
+        config = AbstractPropContainer.load_from_file(str(Utils.resource_path('qualification-conf.yaml')))
+        all_apps = pd.DataFrame({
+            'App ID': ['app1', 'app2', 'app3'],
+            'App Duration': [100, 200, 300],
+            'Estimated GPU Speedup': [1.0, 1.0, 1.0],
+            'Estimated GPU Duration': [100, 200, 300],
+        })
+
+        class _FakeCtxt:
+            platform = SimpleNamespace(get_prediction_model_name=lambda: 'onprem')
+
+            def get_value(self, *keys):
+                return config.get_value(*keys)
+
+            def get_value_silent(self, *keys):
+                return config.get_value_silent(*keys)
+
+        fake_qual = SimpleNamespace(
+            ctxt=_FakeCtxt(),
+            csp_output_path='/tmp/unused',
+            core_handler=SimpleNamespace(is_empty=lambda: False),
+            logger=SimpleNamespace(error=lambda *args, **kwargs: None),
+            _Qualification__build_prediction_output_files_info=lambda: {},
+        )
+        model_args = {'customModelFile': None, 'qualxConfig': None}
+
+        # Case 1: mix of predicted, fallback (wasPredicted=False), and absent from predictions_df
+        predictions_df = pd.DataFrame({
+            'appId': ['app1', 'app2'],
+            'speedup': [2.0, 1.0],
+            'appDuration_pred': [50, 200],
+            'wasPredicted': [True, False],
+        })
+        monkeypatch.setattr(qual_mod, 'predict', lambda **_kwargs: predictions_df)
+        res = qual_mod.Qualification._Qualification__update_apps_with_prediction_info(  # pylint: disable=protected-access
+            fake_qual, all_apps, model_args
+        )
+        assert res['wasPredicted'].tolist() == [True, False, False]
+        assert res['Estimated GPU Speedup'].tolist() == [2.0, 1.0, 1.0]
+
+        # Case 2: predict raises -> fallback for all apps with wasPredicted=False
+        monkeypatch.setattr(qual_mod, 'predict', lambda **_kwargs: (_ for _ in ()).throw(ValueError('empty')))
+        res = qual_mod.Qualification._Qualification__update_apps_with_prediction_info(  # pylint: disable=protected-access
+            fake_qual, all_apps, model_args
+        )
+        assert res['wasPredicted'].tolist() == [False, False, False]
+        assert res['Estimated GPU Speedup'].tolist() == [1.0, 1.0, 1.0]

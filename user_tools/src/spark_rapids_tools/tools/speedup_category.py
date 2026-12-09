@@ -150,14 +150,33 @@ class SpeedupCategory:
            reason: Category will be set to 'Not Recommended' because the criteriaCol1 is not within the range (18-30)
         """
         category_col_name = self.props.get('categoryColumnName')
+        speedup_col_name = self.props.get('speedupColumnName')
         heuristics_col_name = self.props.get('heuristicsColumnName')
         spark_runtime_col_name = self.props.get('sparkRuntimeColumnName')
+        was_predicted_col_name = self.props.get('wasPredictedColumnName')
+        unpredicted_reason = self.props.get('unpredictedReason', 'No GPU speedup prediction available')
+
+        def append_reason(single_row: pd.Series, reason: str) -> None:
+            if not reason:
+                return
+            existing_reason = single_row.get('Not Recommended Reason', '')
+            if pd.notna(existing_reason) and existing_reason:
+                single_row['Not Recommended Reason'] = f'{existing_reason}, {reason}'
+            else:
+                single_row['Not Recommended Reason'] = reason
 
         def process_row(single_row: pd.Series) -> pd.Series:
             spark_runtime = single_row.get(spark_runtime_col_name).lower()
             # Get the speedup strategy and its eligibility conditions for the given runtime type.
             eligibility_conditions = self.speedup_strategies.get(spark_runtime).get_eligibility_conditions()
+            was_predicted = single_row.get(was_predicted_col_name) if was_predicted_col_name else None
+            unpredicted = was_predicted is not None and pd.notna(was_predicted) and not bool(was_predicted)
+            if unpredicted:
+                append_reason(single_row, unpredicted_reason)
+                single_row[category_col_name] = self.props.get('defaultCategory')
             for entry in eligibility_conditions:
+                if unpredicted and entry.get('columnName') == speedup_col_name:
+                    continue
                 col_value = single_row[entry.get('columnName')]
                 # Have to convert the values to float because the input data is in string format
                 lower_bound = float(entry.get('lowerBound'))
@@ -165,17 +184,12 @@ class SpeedupCategory:
                 # If the row does not match the eligibility criteria, set the category to `Not Recommended`.
                 # The reason for 'Not Recommended' will be added to the `Not Recommended Reason` column.
                 if not lower_bound <= col_value <= upper_bound:
-                    existing_reason = single_row.get('Not Recommended Reason', '')
-                    heuristic_skipping_reason = entry.get('skippingReason')
-                    if existing_reason and heuristic_skipping_reason:
-                        single_row['Not Recommended Reason'] = existing_reason + f', {heuristic_skipping_reason}'
-                    elif heuristic_skipping_reason:
-                        single_row['Not Recommended Reason'] = heuristic_skipping_reason
+                    append_reason(single_row, entry.get('skippingReason'))
                     single_row[category_col_name] = self.props.get('defaultCategory')
-                # If the row was already marked to be skipped due to heuristics, set the category to `Not Recommended`
-                # in case not already set. The reason to be skipped due to heuristic will already be there
-                if single_row.get(heuristics_col_name) is True:
-                    single_row[category_col_name] = self.props.get('defaultCategory')
+            # If the row was already marked to be skipped due to heuristics, set the category to `Not Recommended`
+            # in case not already set. The reason to be skipped due to heuristic will already be there
+            if single_row.get(heuristics_col_name) is True:
+                single_row[category_col_name] = self.props.get('defaultCategory')
 
             return single_row
         all_apps = all_apps.apply(process_row, axis=1)

@@ -445,6 +445,22 @@ class TestMain(SparkRapidsToolsUT):
         finally:
             get_config(reload=True)  # reload config
 
+    def test_featurize_all_rows_filtered(self, monkeypatch):
+        """Test that featurize returns an empty DataFrame when filtering removes all rows, while predict still raises"""
+        qual_tool_output = pd.DataFrame({'App ID': ['id1'], 'App Name': ['app1'], 'App Duration': [100]})
+        monkeypatch.setattr(f'{QUALX_MAIN}._load_qual_data', lambda _handlers: (None, qual_tool_output, ['metrics']))
+        monkeypatch.setattr(f'{QUALX_MAIN}.load_profiles', lambda **_kwargs: pd.DataFrame())
+        try:
+            empty_features = featurize('onprem', 'qual_output', qual_handlers=['qual'])
+            assert isinstance(empty_features, pd.DataFrame) and empty_features.empty
+            predictions, summary = predict_features(empty_features, platform='onprem')
+            assert isinstance(predictions, pd.DataFrame) and predictions.empty
+            assert isinstance(summary, pd.DataFrame) and summary.empty
+            with pytest.raises(ValueError, match='empty dataset'):
+                predict('onprem', 'qual_output', {}, qual_handlers=['qual'])
+        finally:
+            get_config(reload=True)  # reload config
+
     def test_predict_features_empty(self, monkeypatch):
         """Test that predict_features handles an empty DataFrame (as returned by featurize) without loading a model"""
         def fail_predict(*_args, **_kwargs):

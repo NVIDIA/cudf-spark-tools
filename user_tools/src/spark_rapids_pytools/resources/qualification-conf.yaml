@@ -67,6 +67,8 @@ toolOutput:
              function: 'mean'
            - column: Skip by Heuristics
              function: 'any'
+           - column: wasPredicted
+             function: 'any'
            - column: SQL Stage Durations Sum
              function: 'mean'
       dropDuplicates:
@@ -274,6 +276,8 @@ local:
       categoryColumnName: 'Estimated GPU Speedup Category'
       heuristicsColumnName: 'Skip by Heuristics'
       sparkRuntimeColumnName: 'Spark Runtime'
+      wasPredictedColumnName: 'wasPredicted'
+      unpredictedReason: 'No GPU speedup prediction available'
       defaultCategory: 'Not Recommended'
       strategies:
         spark:  # Spark specific speedup categories
@@ -365,6 +369,7 @@ local:
           - 'appId'
           - 'speedup'
           - 'appDuration_pred'
+          - 'wasPredicted'
         remapColumns:
           - srcCol: 'speedup'
             dstCol: 'Estimated GPU Speedup'

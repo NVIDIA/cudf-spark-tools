@@ -317,6 +317,10 @@ class Qualification(QualificationCore):
             self.ctxt.get_value('local', 'output', 'unsupportedOperators'))
         all_apps = unsupported_ops_obj.prepare_apps_with_unsupported_stages(processed_apps, unsupported_ops_df)
         apps_pruned_df = self.__remap_columns_and_prune(all_apps)
+        was_predicted_col = self.ctxt.get_value_silent('local', 'output', 'speedupCategories',
+                                                       'wasPredictedColumnName')
+        if was_predicted_col and was_predicted_col in all_apps.columns:
+            apps_pruned_df[was_predicted_col] = all_apps[was_predicted_col]
 
         # Apply additional heuristics to skip apps not suitable for GPU acceleration
         heuristics_ob = AdditionalHeuristics(
@@ -340,6 +344,8 @@ class Qualification(QualificationCore):
         # Also processes the SpeedUp assigned using some eligibility conditions present in the qualification-conf.yaml
         # in case that needs to be updated
         df_final_result = speedup_category_ob.build_category_column(apps_with_runtime_df)
+        if was_predicted_col and was_predicted_col in df_final_result.columns:
+            df_final_result = df_final_result.drop(columns=[was_predicted_col])
         # Fill the missing values in 'Not Recommended Reason' with N/A
         df_final_result['Not Recommended Reason'] = df_final_result['Not Recommended Reason'].fillna('N/A')
 
@@ -637,16 +643,21 @@ class Qualification(QualificationCore):
                 'Failed to execute the prediction model. Using default speed up of 1.0 for all apps. '
                 'Reason - %s:%s', type(e).__name__, e)
 
+        was_predicted_col = self.ctxt.get_value_silent('local', 'output', 'speedupCategories',
+                                                       'wasPredictedColumnName')
         if predictions_df.empty:
             result_df = all_apps.copy()
             # If the prediction model fails, set the estimated GPU speedup to 1.0 and the estimated GPU duration to
             # the app duration.
             result_df['Estimated GPU Speedup'] = 1.0
             result_df['Estimated GPU Duration'] = result_df['App Duration']
+            if was_predicted_col:
+                result_df[was_predicted_col] = False
         else:
             result_info = self.ctxt.get_value('local', 'output', 'predictionModel', 'updateResult')
+            subset_cols = Utilities.get_valid_df_columns(result_info['subsetColumns'], predictions_df)
             # Merge with a left join to include all rows from all apps and relevant rows from model predictions
-            result_df = pd.merge(all_apps, predictions_df[result_info['subsetColumns']],
+            result_df = pd.merge(all_apps, predictions_df[subset_cols],
                                  how='left', left_on='App ID', right_on='appId')
             # Replace columns in all apps with values from corresponding XGBoost columns.
             for remap_column in result_info['remapColumns']:
@@ -655,6 +666,11 @@ class Qualification(QualificationCore):
                 result_df.drop(columns=dst_col, errors='ignore', inplace=True)
                 # Rename the source column to the destination column
                 result_df.rename(columns={src_col: dst_col}, errors='ignore', inplace=True)
+            if was_predicted_col:
+                if was_predicted_col in result_df.columns:
+                    result_df[was_predicted_col] = result_df[was_predicted_col].eq(True)
+                else:
+                    result_df[was_predicted_col] = result_df['Estimated GPU Speedup'].notna()
             # if the qualx does not have a speedup value, default to 1.0
             result_df.fillna({'Estimated GPU Speedup': 1.0}, inplace=True)
             # if the qualx does not have a duration value, default to App Duration

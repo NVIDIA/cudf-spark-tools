@@ -155,7 +155,10 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
             //    SerializeFromObject
             (11, 6, 6, 10, 3, 1, 0)
           }
-        assert(planInfo.execInfo.size == execInfoSize)
+        // Spark 4 adds a ResultQueryStage exec under AdaptiveSparkPlan.
+        val expExecInfoSize =
+          if (ToolUtils.isSpark400OrLater(sparkVersion)) execInfoSize + 1 else execInfoSize
+        assert(planInfo.execInfo.size == expExecInfoSize)
         assert(wholeStages.size == wholeStagesSize)
         assert(wholeStages.filter(_.isSupported).size == numSupported)
         assert(wholeStages.forall(_.duration.nonEmpty))
@@ -198,7 +201,11 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
         } else {
           Seq(x)
         }).flatten.reverse
-        val expectedOrder = if (ToolUtils.isSpark320OrLater()) {
+        val expectedOrder = if (ToolUtils.isSpark400OrLater()) {
+          // Spark 4 adds ResultQueryStage under AdaptiveSparkPlan.
+          Seq("LocalTableScan", "Expand", "HashAggregate", "Exchange", "AQEShuffleRead",
+            "HashAggregate", "ResultQueryStage", "AdaptiveSparkPlan")
+        } else if (ToolUtils.isSpark320OrLater()) {
           // Order should be: LocalTableScan, Expand, HashAggregate, Exchange,
           // AQEShuffleRead, HashAggregate, AdaptiveSparkPlan
           Seq("LocalTableScan", "Expand", "HashAggregate", "Exchange", "AQEShuffleRead",

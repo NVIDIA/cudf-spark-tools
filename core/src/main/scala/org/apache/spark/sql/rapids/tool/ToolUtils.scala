@@ -58,7 +58,8 @@ object ToolUtils extends Logging {
     "340" -> new ComparableVersion("3.4.0"), // introduces jsonProtocolChanges
     "350" -> new ComparableVersion("3.5.0"), // introduces windowGroupLimit
     "356" -> new ComparableVersion("3.5.6"),
-    "357" -> new ComparableVersion("3.5.7")  // default build version
+    "357" -> new ComparableVersion("3.5.7"), // default build version
+    "400" -> new ComparableVersion("4.0.0")  // introduces ResultQueryStage
   )
 
   // Property to check the spark runtime version. We need this outside of test module as we
@@ -115,6 +116,10 @@ object ToolUtils extends Logging {
 
   def isSpark350OrLater(sparkVersion: String = sparkRuntimeVersion): Boolean = {
     compareToSparkVersion(sparkVersion, "350") >= 0
+  }
+
+  def isSpark400OrLater(sparkVersion: String = sparkRuntimeVersion): Boolean = {
+    compareToSparkVersion(sparkVersion, "400") >= 0
   }
 
   def isPluginEnabled(properties: Map[String, String]): Boolean = {

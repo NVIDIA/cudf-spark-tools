@@ -1039,7 +1039,7 @@
             <id>scala213</id>
             <properties>
                 <scala.binary.version>2.13</scala.binary.version>
-                <scala.version>2.13.14</scala.version>
+                <scala.version>2.13.18</scala.version>
                 <scalatest.version>3.2.19</scalatest.version>
                 <scala.wconf.args>-Wconf:cat=deprecation:s,cat=lint-adapted-args:e</scala.wconf.args>
             </properties>
@@ -1130,7 +1130,7 @@
         <scala.plugin.version>4.3.0</scala.plugin.version>
         <scalatest-maven-plugin.version>2.0.2</scalatest-maven-plugin.version>
         <maven.clean.plugin.version>3.2.0</maven.clean.plugin.version>
-        <scala.version>2.12.18</scala.version>
+        <scala.version>2.12.21</scala.version>
         <snakeyaml.version>2.0</snakeyaml.version>
         <scallop.version>3.5.1</scallop.version>
         <scalatest.version>3.2.19</scalatest.version>

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2023-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,13 +26,13 @@ import scala.xml.XML
 
 import org.jsoup.Jsoup
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 /**
  * Utility to extract information about RAPIDS packages from mvn URLs.
  */
-object WebCrawlerUtil extends Logging {
+object WebCrawlerUtil extends ToolsLogging {
   private val MAX_CRAWLER_DEPTH = 1
   private val NV_MVN_BASE_URL = "https://repo1.maven.org/maven2/com/nvidia"
   // defines the artifacts of the RAPIDS libraries

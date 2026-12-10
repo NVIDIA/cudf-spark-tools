@@ -23,14 +23,14 @@ import scala.util.{Failure, Success, Try}
 import scala.util.control.NonFatal
 import scala.util.matching.Regex
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.execution.ui.{SparkListenerSQLExecutionEnd, SparkListenerSQLExecutionStart}
 import org.apache.spark.sql.rapids.tool.util.stubs.JsonAPIHelper
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Utility containing the implementation of helpers used for parsing data from event.
  */
-object EventUtils extends Logging {
+object EventUtils extends ToolsLogging {
   // A decimal literal, optionally in exponent form. Double.toString switches to E-notation
   // below 1e-3, so excluding it would silently drop the small averages this exists to read.
   // Type suffixes ("3d", "5f"), NaN and Infinity still fail the digits-first shape, and the

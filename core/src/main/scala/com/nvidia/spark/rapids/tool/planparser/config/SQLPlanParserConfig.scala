@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,8 +25,8 @@ import scala.util.control.NonFatal
 
 import com.nvidia.spark.rapids.tool.planparser.SQLPlanParserTrait
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.{PropertiesLoader, ValidatableProperties}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Root configuration class for SQL Plan Parsers.
@@ -51,7 +51,7 @@ import org.apache.spark.sql.rapids.tool.util.{PropertiesLoader, ValidatablePrope
  */
 class SQLPlanParserConfig(
     @BeanProperty var parsers: java.util.List[ParserConfig]
-) extends ValidatableProperties with Logging {
+) extends ValidatableProperties with ToolsLogging {
 
   /** No-arg constructor required by SnakeYAML for deserialization. */
   def this() = this(new java.util.ArrayList[ParserConfig]())
@@ -157,7 +157,7 @@ class SQLPlanParserConfig(
 /**
  * Companion object for SQLPlanParserConfig providing factory methods and default configuration.
  */
-object SQLPlanParserConfig extends Logging {
+object SQLPlanParserConfig extends ToolsLogging {
   /** Path to the default YAML configuration file in resources. */
   private val DEFAULT_CONFIG_PATH = "parser/sql-plan-parsers.yaml"
 

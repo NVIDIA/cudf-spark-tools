@@ -25,8 +25,8 @@ import com.nvidia.spark.rapids.tool.planparser.ops.UnsupportedExprOpRef
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{FileSystem, Path}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.UTF8Source
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 object OpSuppLevel extends Enumeration {
   case class OpSuppLevelVal(label: String, support: Boolean,
@@ -84,7 +84,7 @@ object OpSuppLevel extends Enumeration {
  * The class also supports a custom speedup factor file as input.
  */
 class PluginTypeChecker(platform: Platform = PlatformFactory.createInstance(),
-                        speedupFactorFile: Option[String] = None) extends Logging {
+                        speedupFactorFile: Option[String] = None) extends ToolsLogging {
   private val NONE = "None"
 
   private val DEFAULT_DS_FILE = "supportedDataSource.csv"

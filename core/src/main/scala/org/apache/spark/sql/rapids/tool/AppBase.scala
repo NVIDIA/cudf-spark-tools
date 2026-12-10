@@ -32,7 +32,6 @@ import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{FileSystem, Path}
 
 import org.apache.spark.deploy.history.{EventLogFileReader, EventLogFileWriter}
-import org.apache.spark.internal.Logging
 import org.apache.spark.rapids.tool.benchmarks.RuntimeInjector
 import org.apache.spark.scheduler.{SparkListenerApplicationEnd, SparkListenerEvent, StageInfo}
 import org.apache.spark.sql.rapids.tool.plangraph.{SparkPlanGraphNode, ToolsPlanGraph}
@@ -40,12 +39,13 @@ import org.apache.spark.sql.rapids.tool.store.{AccumManager, DataSourceRecord, S
 import org.apache.spark.sql.rapids.tool.util.{CacheablePropsHandler, EventUtils, RapidsToolsConfUtil, StringUtils, SuccessAppResult, UTF8Source}
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanExtensions.SparkPlanInfoOps
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanInfo
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 import org.apache.spark.util.Utils
 
 abstract class AppBase(
     val eventLogInfo: Option[EventLogInfo],
     val hadoopConf: Option[Configuration],
-    val platform: Option[Platform] = None) extends Logging
+    val platform: Option[Platform] = None) extends ToolsLogging
   with CacheablePropsHandler
   with AccumToStageRetriever
   with Identifiable[String]

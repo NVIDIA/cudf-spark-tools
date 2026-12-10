@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2023-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,8 +24,8 @@ import scala.util.control.NonFatal
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{FileSystem, FSDataInputStream, Path}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.RapidsToolsConfUtil
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 trait DriverLogInfoProvider {
   def getUnsupportedOperators: Seq[DriverLogUnsupportedOperators] = Seq.empty
@@ -42,7 +42,7 @@ class BaseDriverLogInfoProvider
 
 class DriverLogProcessor(hadoopConf: Configuration, logPath: String)
   extends BaseDriverLogInfoProvider()
-  with Logging {
+  with ToolsLogging {
 
   private def processDriverLogFile(): Seq[DriverLogUnsupportedOperators] = {
     val path = new Path(logPath)

@@ -28,10 +28,10 @@ import com.nvidia.spark.rapids.tool.planparser.iceberg.{IcebergOps, IcebergPlugi
 import com.nvidia.spark.rapids.tool.planparser.ops.{ExprOpRef, OpActions, OperatorRefTrait, OpRef, OpTypes, UnsupportedExprOpRef, UnsupportedReasonRef}
 import com.nvidia.spark.rapids.tool.qualification.PluginTypeChecker
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.{AppBase, BuildSide, ExecHelper, JoinType, RDDCheckHelper, ToolUtils}
 import org.apache.spark.sql.rapids.tool.plangraph.{SparkPlanGraph, SparkPlanGraphCluster, SparkPlanGraphNode, ToolsPlanGraph}
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanInfo
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 case class UnsupportedExecSummary(
@@ -378,7 +378,7 @@ case class PlanInfo(
   }
 }
 
-object SQLPlanParser extends Logging {
+object SQLPlanParser extends ToolsLogging {
 
   // regex pattern matches and captures content within square brackets [] that contains join
   // expressions, typically from Spark's physical plan output.

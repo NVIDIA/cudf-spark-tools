@@ -18,16 +18,16 @@ package org.apache.spark.sql.rapids.tool.util
 
 import scala.concurrent.duration.{DurationDouble, DurationLong}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.network.util.ByteUnit
 import org.apache.spark.sql.rapids.tool.InvalidMemoryUnitFormatException
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 /**
  * Utility containing the implementation of helpers used for parsing and/or formatting
  * strings.
  */
-object StringUtils extends Logging {
+object StringUtils extends ToolsLogging {
   // Constant used to replace the unknown values
   val UNKNOWN_EXTRACT: String = "unknown"
   // Constant used to replace values that do not apply in a specific context.

@@ -26,11 +26,12 @@ import com.nvidia.spark.rapids.tool.profiling.ProfileUtils.replaceDelimiter
 import com.nvidia.spark.rapids.tool.qualification.QualOutputWriter
 import org.apache.maven.artifact.versioning.ComparableVersion
 
-import org.apache.spark.internal.{config, Logging}
+import org.apache.spark.internal.config
 import org.apache.spark.sql.rapids.tool.plangraph.SparkPlanGraphNode
 import org.apache.spark.sql.rapids.tool.util.SparkRuntime
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
-object ToolUtils extends Logging {
+object ToolUtils extends ToolsLogging {
   // List of recommended file-encodings on the GPUs.
   val SUPPORTED_ENCODINGS = Seq("UTF-8")
   // the prefix of keys defined by the cuDF plugin

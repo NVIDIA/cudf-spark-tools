@@ -28,12 +28,12 @@ import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.{FileContext, FileStatus, FileSystem, Path, PathFilter}
 
 import org.apache.spark.deploy.history.{EventLogFileReader, EventLogFileWriter}
-import org.apache.spark.internal.Logging
 import org.apache.spark.network.util.ByteUnit
 import org.apache.spark.sql.rapids.tool.AppFilterImpl
 import org.apache.spark.sql.rapids.tool.profiling.ApplicationInfo
 import org.apache.spark.sql.rapids.tool.util.FSUtils
 import org.apache.spark.sql.rapids.tool.util.StringUtils
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 sealed trait EventLogInfo {
   def eventLog: Path
@@ -51,7 +51,7 @@ case class FailedEventLog(override val eventLog: Path,
   }
 }
 
-object EventLogPathProcessor extends Logging {
+object EventLogPathProcessor extends ToolsLogging {
   // Apache Spark event log prefixes
   private val EVENT_LOG_DIR_NAME_PREFIX = "eventlog_v2_"
   private val DB_EVENT_LOG_FILE_NAME_PREFIX = "eventlog"
@@ -483,7 +483,7 @@ object EventLogPathProcessor extends Logging {
  */
 class DatabricksRollingEventLogFilesFileReader(
     fs: FileSystem,
-    path: Path) extends EventLogFileReader(fs, path) with Logging {
+    path: Path) extends EventLogFileReader(fs, path) with ToolsLogging {
 
   private lazy val files: Seq[FileStatus] = {
     val ret = fs.listStatus(rootPath).toSeq

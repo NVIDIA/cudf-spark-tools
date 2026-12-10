@@ -33,10 +33,10 @@ import com.nvidia.spark.rapids.tool.tuning.config.{CategoryEnum, MissingCommentP
 import com.nvidia.spark.rapids.tool.tuning.plugins.TuningPluginManager
 import org.yaml.snakeyaml.constructor.ConstructorException
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.network.util.ByteUnit
 import org.apache.spark.sql.rapids.tool.ToolUtils
 import org.apache.spark.sql.rapids.tool.util.{SparkRuntime, StringUtils, ValidatableProperties}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * A wrapper class that stores all the GPU properties.
@@ -234,7 +234,7 @@ abstract class AutoTuner(
     val driverInfoProvider: DriverLogInfoProvider,
     val userProvidedTuningConfigs: Option[TuningConfiguration],
     val autoTunerHelper: AutoTunerHelper)
-  extends Logging with AutoTunerCommentsWithTuningConfigs with AutoTunerStaticComments {
+  extends ToolsLogging with AutoTunerCommentsWithTuningConfigs with AutoTunerStaticComments {
 
   /** Type of config provider - defined by subclasses */
   type ConfigProviderType <: TuningConfigProvider
@@ -3410,7 +3410,7 @@ class ProfilingAutoTuner(
 /**
  * Helper trait for the AutoTuner
  */
-trait AutoTunerHelper extends Logging {
+trait AutoTunerHelper extends ToolsLogging {
   private val pluginReleaseIntervalMonths = 2L
 
   protected def defaultClusterSizingStrategy: ClusterSizingStrategy

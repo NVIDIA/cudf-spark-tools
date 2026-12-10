@@ -20,7 +20,7 @@ import com.nvidia.spark.rapids.tool.ToolTextFileWriter
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Writes per-operation Spark Connect `statementText` payloads to sidecar files
@@ -39,7 +39,7 @@ import org.apache.spark.internal.Logging
  * local/raw-filesystem behavior used by the rest of the tools output applies
  * here as well.
  */
-object ConnectStatementWriter extends Logging {
+object ConnectStatementWriter extends ToolsLogging {
 
   val SUB_DIR: String = "connect_statements"
   val FILE_EXTENSION: String = ".txt"

@@ -19,12 +19,10 @@ package org.apache.spark.sql.rapids.tool.util.stubs
 import scala.collection.mutable
 import scala.util.{Failure, Success, Try}
 
-import org.apache.spark.internal.Logging
-
 /**
  * Helper object to load the JsonAPI implementation that works with the runtime's json4s, once.
  */
-object JsonAPIHelper extends Logging {
+object JsonAPIHelper extends ToolsLogging {
   private val PROBE_JSON = """{"a":1}"""
 
   /**

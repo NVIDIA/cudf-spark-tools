@@ -19,8 +19,8 @@ package com.nvidia.spark.rapids.tool.analysis
 import scala.beans.BeanProperty
 import scala.collection.JavaConverters._
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.{PropertiesLoader, UTF8Source, ValidatableProperties}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Catalog of per-task and per-stage metric declarations, loaded from
@@ -40,7 +40,7 @@ import org.apache.spark.sql.rapids.tool.util.{PropertiesLoader, UTF8Source, Vali
  */
 class MetricCatalog(
     @BeanProperty var metrics: java.util.List[MetricDefinition]
-) extends ValidatableProperties with Logging {
+) extends ValidatableProperties with ToolsLogging {
 
   /** No-arg constructor required by SnakeYAML for deserialization. */
   def this() = this(new java.util.ArrayList[MetricDefinition]())
@@ -248,7 +248,7 @@ class MetricCatalog(
 /**
  * Companion providing the catalog loaded from the packaged resource.
  */
-object MetricCatalog extends Logging {
+object MetricCatalog extends ToolsLogging {
   /** Path to the catalog inside the jar. */
   private val DEFAULT_CONFIG_PATH = "configs/metrics/metricCatalog.yaml"
 

@@ -26,11 +26,11 @@ import com.nvidia.spark.rapids.tool.plugins.{AppPropVersionExtractorTrait, Condi
 import com.nvidia.spark.rapids.tool.profiling.SQLAccumProfileResults
 import com.nvidia.spark.rapids.tool.views.IoMetrics
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.execution
 import org.apache.spark.sql.rapids.tool.{AppBase, UnsupportedMetricNameException}
 import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, JsonAPIHelper, SparkPlanInfo}
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanExtensions.UpStreamSparkPlanInfoOps
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 import org.apache.spark.sql.rapids.tool.util.stubs.db.PhotonSparkPlanInfo
 
 
@@ -215,7 +215,7 @@ object PhotonParseHelper extends PropConditionOnSparkExtTrait {
  * An application is identified as Photon if any of the PHOTON_SPARK_PROPS keys contain
  * Photon-related values (e.g., sparkVersion contains "-photon-", runtimeEngine is "PHOTON").
  */
-object DatabricksParseHelper extends Logging {
+object DatabricksParseHelper extends ToolsLogging {
   /** Property keys for Databricks cluster metadata */
   val PROP_ALL_TAGS_KEY = "spark.databricks.clusterUsageTags.clusterAllTags"
   val PROP_TAG_CLUSTER_ID_KEY = "spark.databricks.clusterUsageTags.clusterId"

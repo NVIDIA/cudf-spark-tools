@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,15 +18,15 @@ package org.apache.spark.sql.rapids.tool.store
 
 import scala.collection.mutable
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.scheduler.StageInfo
 import org.apache.spark.sql.rapids.tool.annotation.{Calculated, Since, WallClock}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * A class to maintain the stage models.
  */
 @Since("24.02.3")
-class StageModelManager extends Logging {
+class StageModelManager extends ToolsLogging {
   // TODO: 1- Support multithreading and concurrency.
   //       2- Convert the storage into generic that can be replaced by file-backed storage later
   //          when needed.

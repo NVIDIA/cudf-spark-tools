@@ -21,7 +21,7 @@ import scala.util.control.NonFatal
 import com.nvidia.spark.rapids.tool.tuning.AutoTuner
 import com.nvidia.spark.rapids.tool.tuning.config.TuningPluginsConfig
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Manages the lifecycle and execution of tuning plugins for the cuDF plugin AutoTuner.
@@ -79,7 +79,7 @@ import org.apache.spark.internal.Logging
 class TuningPluginManager(
     val tunerInst: AutoTuner,
     val sortRulesAcrossPlugins: Boolean,
-    pluginsConf: TuningPluginsConfig) extends Logging {
+    pluginsConf: TuningPluginsConfig) extends ToolsLogging {
 
   /**
    * Lazily initialized sequence of active plugins.

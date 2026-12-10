@@ -60,7 +60,8 @@ abstract class Json4sAPI(jValueClassName: String, jIntClassName: String) extends
     invoke(jsonMethods.getClass.getMethod("parse$default$3"), jsonMethods)
 
   // Spark 3.2 and 3.3 read an event from a parsed JValue. Later releases, and Databricks, read
-  // it from the line itself.
+  // it from the line itself. A vendor can back-port either one, so the Spark version cannot
+  // tell which one this runtime has.
   private val sparkEventFromJson: Method = {
     val jsonProtocol = Class.forName("org.apache.spark.util.JsonProtocol")
     try {

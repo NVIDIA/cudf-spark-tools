@@ -25,13 +25,11 @@ import scala.util.matching.Regex
 import com.nvidia.spark.rapids.tool.plugins.{AppPropVersionExtractorTrait, ConditionTrait, OssOpMapperFromFileTrait, PropConditionOnSparkExtTrait}
 import com.nvidia.spark.rapids.tool.profiling.SQLAccumProfileResults
 import com.nvidia.spark.rapids.tool.views.IoMetrics
-import org.json4s.DefaultFormats
-import org.json4s.jackson.JsonMethods.parse
 
 import org.apache.spark.internal.Logging
 import org.apache.spark.sql.execution
 import org.apache.spark.sql.rapids.tool.{AppBase, UnsupportedMetricNameException}
-import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, SparkPlanInfo}
+import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, JsonAPIHelper, SparkPlanInfo}
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanExtensions.UpStreamSparkPlanInfoOps
 import org.apache.spark.sql.rapids.tool.util.stubs.db.PhotonSparkPlanInfo
 
@@ -273,10 +271,8 @@ object DatabricksParseHelper extends Logging {
     // {"key":"DatabricksEnvironment","value":"workerenv-7026851462233806"}]
 
     case class ClusterTags(key: String, value: String)
-    implicit val formats = DefaultFormats
     try {
-      val listOfClusterTags = parse(clusterTag)
-      val clusterTagsMap = listOfClusterTags.extract[List[ClusterTags]].map(
+      val clusterTagsMap = JsonAPIHelper.api.extract[List[ClusterTags]](clusterTag).map(
         x => x.key -> x.value).toMap
       clusterTagsMap
     } catch {

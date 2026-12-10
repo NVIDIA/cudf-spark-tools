@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,7 +19,6 @@ package com.nvidia.spark.rapids.tool.qualification
 import com.nvidia.spark.rapids.tool.planparser.{ExecInfo, PlanInfo}
 import com.nvidia.spark.rapids.tool.profiling.ProfileUtils.replaceDelimiter
 import org.apache.hadoop.conf.Configuration
-import org.json4s.DefaultFormats
 
 import org.apache.spark.sql.rapids.tool.util._
 
@@ -33,9 +32,6 @@ import org.apache.spark.sql.rapids.tool.util._
  */
 class QualOutputWriter(outputDir: String, printStdout: Boolean,
     hadoopConf: Option[Configuration] = None) {
-
-  implicit val formats: DefaultFormats.type = DefaultFormats
-
 }
 
 object QualOutputWriter {

@@ -1127,7 +1127,7 @@
         <spark430.version>4.3.0</spark430.version>
         <!-- Define default versions for other dependencies -->
         <scala.binary.version>2.12</scala.binary.version>
-        <scala.plugin.version>4.3.0</scala.plugin.version>
+        <scala.plugin.version>4.9.10</scala.plugin.version>
         <scalatest-maven-plugin.version>2.0.2</scalatest-maven-plugin.version>
         <maven.clean.plugin.version>3.2.0</maven.clean.plugin.version>
         <scala.version>2.12.21</scala.version>
@@ -1136,7 +1136,7 @@
         <scalatest.version>3.2.19</scalatest.version>
         <spark.version.classifier>spark${buildver}</spark.version.classifier>
         <target.classifier>${spark.version.classifier}</target.classifier>
-        <maven.jar.plugin.version>3.2.0</maven.jar.plugin.version>
+        <maven.jar.plugin.version>3.3.0</maven.jar.plugin.version>
         <maven.source.plugin.version>3.3.1</maven.source.plugin.version>
         <flatten.maven.plugin.version>1.6.0</flatten.maven.plugin.version>
         <maven.artifact.version>3.9.0</maven.artifact.version>
@@ -1203,7 +1203,11 @@
         <elide.level>${elide.level.dev}</elide.level>
         <maven-compiler-plugin.version>3.11.0</maven-compiler-plugin.version>
         <maven.compiler.source>${java.version}</maven.compiler.source>
-        <maven.compiler.target>${java.version}</maven.compiler.target>
+        <!--
+            No maven.compiler.target: scala-maven-plugin passes it to scalac as -release, which
+            hides the JDK classes newer than that release, such as the java.lang.Record that
+            Spark 4.1 extends. scalac's default target is Java 8.
+        -->
         <maven.scaladoc.skip>false</maven.scaladoc.skip>
         <maven.scalastyle.skip>false</maven.scalastyle.skip>
         <!-- JVM arguments for JDK 9+ module system compatibility (empty for JDK 8) -->
@@ -1488,7 +1492,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
-                <version>3.2.4</version>
+                <version>3.6.0</version>
                 <executions>
                     <execution>
                         <phase>package</phase>
@@ -1738,7 +1742,7 @@
                 <configuration>
                     <encoding>${platform-encoding}</encoding>
                     <source>${maven.compiler.source}</source>
-                    <target>${maven.compiler.target}</target>
+                    <target>${java.version}</target>
                 </configuration>
             </plugin>
         </plugins>

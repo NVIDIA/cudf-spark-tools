@@ -20,7 +20,7 @@ import java.lang.reflect.{Constructor, InvocationTargetException, Method}
 
 import scala.util.Try
 
-import org.json4s.{DefaultFormats, ExtractableJsonAstNode}
+import org.json4s.{DefaultFormats, Formats}
 import org.json4s.jackson.Serialization
 
 import org.apache.spark.scheduler.SparkListenerEvent
@@ -31,8 +31,8 @@ import org.apache.spark.sql.rapids.tool.annotation.ToolsReflection
  *
  * json4s 3.x and 4.x give the AST classes, and every member that takes or returns one, different
  * names or descriptors. This class looks those up once, when it is built, so that a tools jar
- * built against either json4s links against the other. Members whose names and descriptors are
- * the same in both, such as Serialization.write, are called directly. Building an instance fails
+ * built against either json4s links against the other. A member is called directly only when the
+ * call compiles the same against both, as Serialization.write does. Building an instance fails
  * with a ReflectiveOperationException when the runtime has the other json4s line.
  *
  * @param jValueClassName the json4s class of any JSON value
@@ -49,8 +49,11 @@ abstract class Json4sAPI(jValueClassName: String, jIntClassName: String) extends
     Class.forName("org.json4s.MonadicJValue").getConstructor(jValueClass)
   private val monadicField: Method =
     monadicCtor.getDeclaringClass.getMethod("$bslash", classOf[String])
-  private val extractableCtor: Constructor[_] =
-    classOf[ExtractableJsonAstNode].getConstructor(jValueClass)
+  // json4s 4.x makes ExtractableJsonAstNode a value class, so a direct call to its extract
+  // compiles to a companion that json4s 3.x lacks. On both lines that extract calls this one.
+  private val extraction: AnyRef = module("org.json4s.Extraction$")
+  private val extractMethod: Method = extraction.getClass.getMethod("extract", jValueClass,
+    classOf[Formats], classOf[Manifest[_]])
 
   protected val jsonMethods: AnyRef = module("org.json4s.jackson.JsonMethods$")
   // The defaults that JsonMethods.parse(json) passes, read from the runtime's json4s.
@@ -98,8 +101,7 @@ abstract class Json4sAPI(jValueClassName: String, jIntClassName: String) extends
   }
 
   override def extract[T](json: String)(implicit mf: Manifest[T]): T = {
-    construct(extractableCtor, parse(json)).asInstanceOf[ExtractableJsonAstNode]
-      .extract[T](DefaultFormats, mf)
+    invoke(extractMethod, extraction, parse(json), DefaultFormats, mf).asInstanceOf[T]
   }
 
   override def write(value: AnyRef): String = Serialization.write(value)(DefaultFormats)

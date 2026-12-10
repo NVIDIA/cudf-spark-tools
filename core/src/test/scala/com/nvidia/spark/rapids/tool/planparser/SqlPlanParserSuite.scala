@@ -125,7 +125,10 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
         val smj = allChildren.filter(_.exec == "SortMergeJoin")
         val bhj = allChildren.filter(_.exec == "BroadcastHashJoin")
         val (execInfoSize, wholeStagesSize, numSupported, expChildren, numSort, numSMJ, numBHJ) =
-          if (ToolUtils.isSpark320OrLater(sparkVersion)) {
+          if (ToolUtils.isSpark400OrLater(sparkVersion)) {
+            // Spark 4 adds a ResultQueryStage exec under AdaptiveSparkPlan.
+            (15, 4, 4, 8, 1, 0, 1)
+          } else if (ToolUtils.isSpark320OrLater(sparkVersion)) {
             // - The plan has BroadcastExchange which will change the expected number of execs.
             //   Keeping in mind that the parser marks duplicate execs as "shouldRemove" instead of
             //   deleting them
@@ -155,10 +158,7 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
             //    SerializeFromObject
             (11, 6, 6, 10, 3, 1, 0)
           }
-        // Spark 4 adds a ResultQueryStage exec under AdaptiveSparkPlan.
-        val expExecInfoSize =
-          if (ToolUtils.isSpark400OrLater(sparkVersion)) execInfoSize + 1 else execInfoSize
-        assert(planInfo.execInfo.size == expExecInfoSize)
+        assert(planInfo.execInfo.size == execInfoSize)
         assert(wholeStages.size == wholeStagesSize)
         assert(wholeStages.filter(_.isSupported).size == numSupported)
         assert(wholeStages.forall(_.duration.nonEmpty))

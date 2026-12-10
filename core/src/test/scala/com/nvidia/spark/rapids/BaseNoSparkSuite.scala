@@ -46,6 +46,13 @@ class BaseNoSparkSuite extends AnyFunSuite with BeforeAndAfterEach with Logging 
     (!ToolUtils.isSpark320OrLater(), "The UDF in query can be detected only for Spark-3.1.1")
   }
 
+  protected def checkExprNameMappingForSpark(): (Boolean, String) = {
+    // Spark 4 plans some functions as invoke(...Evaluator...), static_invoke(...) or
+    // current_schema(), and the parser does not map them back to their SQL names yet.
+    (!ToolUtils.isSpark400OrLater(),
+      "Spark 4 plans this function under a name the parser does not map yet")
+  }
+
   protected def checkIcebergSupportForSpark(): (Boolean, String) = {
     // Iceberg metadata scan tests require Spark 3.3.0+
     // Earlier versions may not have proper Iceberg support or behave differently

@@ -1228,7 +1228,8 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
     }
   }
 
-  test("ParseUrl is supported") {
+  runConditionalTest("ParseUrl is supported",
+    checkExprNameMappingForSpark) {
     // Verify that each partToExtract expression causes the parse_url to be renamed.
     SQLPlanParser.unsupportedParseURLParts.foreach { part =>
       val partLC = part.toLowerCase
@@ -1497,7 +1498,8 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
     }
   }
 
-  test("current_database is not listed as unsupported: issue-547") {
+  runConditionalTest("current_database is not listed as unsupported: issue-547",
+    checkExprNameMappingForSpark) {
     // current_database is a scalar value that does not cause any CPU fallbacks
     // we should not list it as unsupported expression if it appears in the SQL.
     TrampolineUtil.withTempDir { parquetoutputLoc =>

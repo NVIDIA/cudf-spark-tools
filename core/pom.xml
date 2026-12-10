@@ -524,6 +524,8 @@
         <!--
           Spark 4 profiles: build with -Pscala213 on JDK 17 or later. Each sets scala.binary.version
           itself, so a build without -Pscala213 still resolves and reaches the enforcer rule.
+          Spark 4.2 and later get profiles once Delta and Iceberg publish runtimes for them, which
+          the tests need.
         -->
         <profile>
             <id>spark400</id>
@@ -911,112 +913,6 @@
             </build>
         </profile>
         <profile>
-            <id>spark420</id>
-            <activation>
-                <property>
-                    <name>buildver</name>
-                    <value>420</value>
-                </property>
-            </activation>
-            <properties>
-                <buildver>420</buildver>
-                <spark.version>${spark420.version}</spark.version>
-                <delta.core.artifactory>${delta.core.artifactory.spark42x}</delta.core.artifactory>
-                <delta.core.version>${delta44x.version}</delta.core.version>
-                <hadoop.version>3.5.0</hadoop.version>
-                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
-                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
-                <scala.binary.version>2.13</scala.binary.version>
-            </properties>
-            <dependencies>
-                <!-- Version/scope come from dependencyManagement. -->
-                <dependency>
-                    <groupId>org.apache.spark</groupId>
-                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
-                </dependency>
-            </dependencies>
-            <build>
-                <plugins>
-                    <!-- Rules and version come from pluginManagement. -->
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-enforcer-plugin</artifactId>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <profile>
-            <id>spark421</id>
-            <activation>
-                <property>
-                    <name>buildver</name>
-                    <value>421</value>
-                </property>
-            </activation>
-            <properties>
-                <buildver>421</buildver>
-                <spark.version>${spark421.version}</spark.version>
-                <delta.core.artifactory>${delta.core.artifactory.spark42x}</delta.core.artifactory>
-                <delta.core.version>${delta44x.version}</delta.core.version>
-                <hadoop.version>3.5.0</hadoop.version>
-                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
-                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
-                <scala.binary.version>2.13</scala.binary.version>
-            </properties>
-            <dependencies>
-                <!-- Version/scope come from dependencyManagement. -->
-                <dependency>
-                    <groupId>org.apache.spark</groupId>
-                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
-                </dependency>
-            </dependencies>
-            <build>
-                <plugins>
-                    <!-- Rules and version come from pluginManagement. -->
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-enforcer-plugin</artifactId>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <profile>
-            <id>spark430</id>
-            <activation>
-                <property>
-                    <name>buildver</name>
-                    <value>430</value>
-                </property>
-            </activation>
-            <properties>
-                <buildver>430</buildver>
-                <spark.version>${spark430.version}</spark.version>
-                <!-- No Delta or Iceberg release targets Spark 4.3 yet. -->
-                <delta.core.artifactory>${delta.core.artifactory.spark42x}</delta.core.artifactory>
-                <delta.core.version>${delta44x.version}</delta.core.version>
-                <hadoop.version>3.5.0</hadoop.version>
-                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
-                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
-                <scala.binary.version>2.13</scala.binary.version>
-            </properties>
-            <dependencies>
-                <!-- Version/scope come from dependencyManagement. -->
-                <dependency>
-                    <groupId>org.apache.spark</groupId>
-                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
-                </dependency>
-            </dependencies>
-            <build>
-                <plugins>
-                    <!-- Rules and version come from pluginManagement. -->
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-enforcer-plugin</artifactId>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
-        <profile>
             <!--
               Define a profile to be used for release. This profile
               should set the properties accordingly to make the jars suitable for production.
@@ -1122,9 +1018,6 @@
         <spark412.version>4.1.2</spark412.version>
         <spark413.version>4.1.3</spark413.version>
         <spark414.version>4.1.4</spark414.version>
-        <spark420.version>4.2.0</spark420.version>
-        <spark421.version>4.2.1</spark421.version>
-        <spark430.version>4.3.0</spark430.version>
         <!-- Define default versions for other dependencies -->
         <scala.binary.version>2.12</scala.binary.version>
         <scala.plugin.version>4.9.10</scala.plugin.version>
@@ -1165,7 +1058,7 @@
              Default iceberg.spark.runtime.version (overridden by JDK profiles jdk9-and-above)
         -->
         <iceberg.spark32x.runtime.version>1.4.3</iceberg.spark32x.runtime.version>
-        <!-- Spark 4 profiles. No Iceberg release has a runtime for Spark 4.2 or later yet. -->
+        <!-- Spark 4 profiles -->
         <iceberg.spark4x.runtime.version>1.12.0</iceberg.spark4x.runtime.version>
         <iceberg.spark.runtime.version>1.6.1</iceberg.spark.runtime.version>
         <!-- properties used for DeltaLake -->
@@ -1186,7 +1079,6 @@
         <!-- Delta 4.1.0 and later publish one artifact for each Spark 4 line. -->
         <delta.core.artifactory.spark40x>delta-spark_4.0_${scala.binary.version}</delta.core.artifactory.spark40x>
         <delta.core.artifactory.spark41x>delta-spark_4.1_${scala.binary.version}</delta.core.artifactory.spark41x>
-        <delta.core.artifactory.spark42x>delta-spark_4.2_${scala.binary.version}</delta.core.artifactory.spark42x>
         <!-- environment properties -->
         <!--
             Set the elide level to 2001 to disable Scala asserts in source code by default.

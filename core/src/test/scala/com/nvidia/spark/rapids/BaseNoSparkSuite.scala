@@ -50,7 +50,8 @@ class BaseNoSparkSuite extends AnyFunSuite with BeforeAndAfterEach with Logging 
     // Spark 4 plans some functions as invoke(...Evaluator...), static_invoke(...) or
     // current_schema(), and the parser does not map them back to their SQL names yet.
     (!ToolUtils.isSpark400OrLater(),
-      "Spark 4 plans this function under a name the parser does not map yet")
+      "Spark 4 plans this function under a name the parser does not map yet: " +
+        "https://github.com/NVIDIA/cudf-spark-tools/issues/2246")
   }
 
   protected def checkIcebergSupportForSpark(): (Boolean, String) = {

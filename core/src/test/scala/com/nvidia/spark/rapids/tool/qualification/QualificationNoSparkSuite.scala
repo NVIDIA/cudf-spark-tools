@@ -860,6 +860,38 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
       .build()
   }
 
+  test("transition penalty never makes unsupported duration exceed the stage task time") {
+    // 343764ms unsupported with the 1.5x penalty is 515646ms, above the 429705ms stage task time.
+    val penalized = QualificationAppInfo.finalUnsupportedDuration(343764L, 429705L, true)
+    assert(penalized == 429705L)
+    assert(429705L - penalized >= 0)
+    // Below the cap the 50% penalty is still applied.
+    assert(QualificationAppInfo.finalUnsupportedDuration(100L, 1000L, true) == 150L)
+  }
+
+  test("unsupported duration without transitions never exceeds the stage task time") {
+    // The unsupported time split evenly among stages can be above a short stage task time.
+    assert(QualificationAppInfo.finalUnsupportedDuration(500L, 400L, false) == 400L)
+    assert(QualificationAppInfo.finalUnsupportedDuration(300L, 400L, false) == 300L)
+  }
+
+  test("capped unsupported duration is given to the stages that still have room") {
+    // A query with only unsupported operators split among stages of 100ms and 900ms: the
+    // whole 1000ms is unsupported, so no stage should be left with supported time.
+    val split = QualificationAppInfo.splitUnsupportedDuration(1000L, Seq(100L, 900L))
+    assert(split == Seq(100L, 900L))
+    val supported = Seq(100L, 900L).zip(split).map { case (taskTime, unsupported) =>
+      taskTime - QualificationAppInfo.finalUnsupportedDuration(unsupported, taskTime, false)
+    }
+    assert(supported == Seq(0L, 0L))
+    // Without stages to cap, the duration is still split evenly.
+    assert(QualificationAppInfo.splitUnsupportedDuration(600L, Seq(400L, 500L)) ==
+      Seq(300L, 300L))
+    // The excess of a stage is shared among all the stages that still have room.
+    assert(QualificationAppInfo.splitUnsupportedDuration(900L, Seq(0L, 1000L, 1000L)) ==
+      Seq(0L, 450L, 450L))
+  }
+
   // The fixture is an NDS Delta MERGE (merge.tpl query 4) whose write path uses Photon nodes that
   // databricks-13_3.json did not map before #2159 (#2158). Every Photon node in it now has a
   // mapping, so the expected set of unmapped operators is empty. It is held to the same #2161

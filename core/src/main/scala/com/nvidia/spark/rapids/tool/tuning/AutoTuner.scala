@@ -2071,6 +2071,9 @@ abstract class AutoTuner(
         val availableMemPerExecExpr = () => availableMemPerExec
         val executorHeapInMB = calcInitialExecutorHeapInMB(availableMemPerExecExpr, execCores)
         val executorHeapExpr = () => executorHeapInMB
+        if (offHeapDisabled && !platform.isPlatformCSP && isHybridScanEnabled()) {
+          appendComment(hybridScanOffHeapDisabledComment)
+        }
         calcOverallMemory(executorHeapExpr, execCores, availableMemPerExecExpr) match {
           case Right((recomMemorySettings: MemorySettings, rebalanceComment)) =>
             // Sufficient memory available, proceed with recommendations
@@ -3709,6 +3712,13 @@ trait AutoTunerStaticComments {
        |'spark.memory.offHeap.enabled' and 'spark.memory.offHeap.size' to
        |'sparkProperties.preserve' in the target cluster.
        |""".stripMargin.trim.replaceAll("\n", "\n  ")
+  }
+
+  def hybridScanOffHeapDisabledComment: String = {
+    """
+      |Hybrid scan normally uses off-heap memory, but 'spark.memory.offHeap.enabled' is false
+      |for the target cluster, so executor memory sizing assumed no off-heap memory.
+      |""".stripMargin.trim.replaceAll("\n", "\n  ")
   }
 
   def offHeapDroppedComment(key: String): String = {

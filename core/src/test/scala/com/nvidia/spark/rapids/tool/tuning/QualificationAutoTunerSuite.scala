@@ -313,6 +313,100 @@ class QualificationAutoTunerSuite extends BaseAutoTunerSuite {
     combined.get("spark.memory.offHeap.size") shouldBe None
   }
 
+  /**
+   * Runs Qualification tuning on onprem for a hybrid-scan application with 8 executor cores and
+   * an 8g off-heap size, on a target worker with 8 cores and 1 L4 GPU.
+   */
+  private def runOnpremHybridScan(
+      memoryGB: Long = 32L,
+      sourceOffHeapEnabled: String = "true",
+      enforced: Map[String, String] = Map.empty,
+      preserved: List[String] = List.empty,
+      excluded: List[String] = List.empty,
+      tuningDefinitions: List[TuningEntryDefinition] = List.empty):
+      (String, Map[String, String]) = {
+    val props = mutable.LinkedHashMap[String, String](
+      "spark.executor.cores" -> "8",
+      "spark.memory.offHeap.enabled" -> sourceOffHeapEnabled,
+      "spark.memory.offHeap.size" -> "8g",
+      "spark.sql.sources.useV1SourceList" -> "parquet",
+      "spark.rapids.sql.hybrid.parquet.enabled" -> "true")
+    val platform = PlatformFactory.createInstance(PlatformNames.ONPREM,
+      Some(ToolTestUtils.buildTargetClusterInfo(cpuCores = Some(8), memoryGB = Some(memoryGB),
+        gpuCount = Some(1), gpuDevice = Some(GpuTypes.L4.toString),
+        enforcedSparkProperties = enforced, preserveSparkProperties = preserved,
+        excludeSparkProperties = excluded, tuningDefinitions = tuningDefinitions.asJava)))
+    configureEventLogClusterInfoForTest(platform, numCores = 8, numWorkers = 2,
+      sparkProperties = props.toMap)
+    runQualificationTuning(platform, props)
+  }
+
+  /** Memory settings for the 8-core, 32 GB, 1 L4 worker when no off-heap memory is counted. */
+  private val hybridScanMemoryWithoutOffHeap = Seq(
+    "--conf spark.executor.memory=16g",
+    "--conf spark.rapids.memory.pinnedPool.size=7373m")
+
+  /** Tuning definitions so that both off-heap properties can be shown in the output. */
+  private def offHeapTuningDefinitions: List[TuningEntryDefinition] = List(
+    TuningEntryDefinition(label = "spark.memory.offHeap.size", confType = ConfTypeEnum.Byte,
+      defaultUnit = Some("Byte"), level = LevelEnum.Cluster),
+    offHeapEnabledTuningDefinition(bootstrapEntry = true))
+
+  test("onprem hybrid scan with off-heap enforced disabled sizes memory without off-heap") {
+    val (output, combined) = runOnpremHybridScan(
+      enforced = Map("spark.memory.offHeap.enabled" -> "false"))
+    assertExpectedLinesExist(
+      hybridScanMemoryWithoutOffHeap :+ "--conf spark.memory.offHeap.enabled=false", output)
+    combined.get("spark.memory.offHeap.enabled") shouldBe Some("false")
+  }
+
+  test("onprem hybrid scan with off-heap enforced disabled and size excluded sizes memory " +
+      "without off-heap") {
+    val (output, combined) = runOnpremHybridScan(
+      enforced = Map("spark.memory.offHeap.enabled" -> "false"),
+      excluded = List("spark.memory.offHeap.size"))
+    assertExpectedLinesExist(hybridScanMemoryWithoutOffHeap, output)
+    combined.get("spark.memory.offHeap.enabled") shouldBe Some("false")
+    combined.get("spark.memory.offHeap.size") shouldBe None
+  }
+
+  test("onprem hybrid scan with off-heap preserved disabled sizes memory without off-heap") {
+    val (output, _) = runOnpremHybridScan(sourceOffHeapEnabled = "false",
+      preserved = List("spark.memory.offHeap.enabled"))
+    assertExpectedLinesExist(hybridScanMemoryWithoutOffHeap, output)
+    output should not include "--conf spark.memory.offHeap.enabled=true"
+  }
+
+  test("onprem hybrid scan with off-heap enforced disabled ignores an enforced off-heap size") {
+    val (output, _) = runOnpremHybridScan(enforced = Map(
+      "spark.memory.offHeap.enabled" -> "false",
+      "spark.memory.offHeap.size" -> "8g"))
+    assertExpectedLinesExist(hybridScanMemoryWithoutOffHeap, output)
+  }
+
+  test("onprem hybrid scan with off-heap enforced as ' FALSE ' sizes memory without off-heap") {
+    val (output, _) = runOnpremHybridScan(
+      enforced = Map("spark.memory.offHeap.enabled" -> " FALSE "))
+    assertExpectedLinesExist(hybridScanMemoryWithoutOffHeap, output)
+  }
+
+  test("onprem hybrid scan with off-heap disabled only in the source still recommends off-heap") {
+    // The tuner may override a source value, so only an enforced or preserved false counts.
+    val (output, _) = runOnpremHybridScan(memoryGB = 64L, sourceOffHeapEnabled = "false",
+      tuningDefinitions = offHeapTuningDefinitions)
+    assertExpectedLinesExist(Seq(
+      "--conf spark.memory.offHeap.enabled=true",
+      "--conf spark.memory.offHeap.size=16g"), output)
+  }
+
+  test("onprem hybrid scan with off-heap enforced disabled does not recommend an off-heap size") {
+    val (output, _) = runOnpremHybridScan(memoryGB = 64L,
+      enforced = Map("spark.memory.offHeap.enabled" -> "false"),
+      tuningDefinitions = offHeapTuningDefinitions)
+    output should include("--conf spark.memory.offHeap.enabled=false")
+    output should not include "--conf spark.memory.offHeap.size=16g"
+  }
+
   Seq(
     ("enforced", "spark.memory.offHeap.enabled", "true", "spark.memory.offHeap.size"),
     ("preserved", "spark.memory.offHeap.enabled", "true", "spark.memory.offHeap.size"),

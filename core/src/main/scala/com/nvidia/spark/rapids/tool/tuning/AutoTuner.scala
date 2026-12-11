@@ -1614,7 +1614,7 @@ abstract class AutoTuner(
       totalMemForExecutors * executorAvailableMemFraction
     }.toLong
     // Calculate off-heap memory size using new hybrid scan detection logic
-    val sparkOffHeapMemMB: Long = if (offHeapExcluded) {
+    val sparkOffHeapMemMB: Long = if (offHeapExcluded || offHeapDisabled) {
       0L
     } else {
       baselineMemorySettings.sparkOffHeapMem.getOrElse(
@@ -3180,8 +3180,16 @@ abstract class AutoTuner(
   private lazy val offHeapExcluded: Boolean =
     autoTunerHelper != ProfilingAutoTunerHelper &&
       AutoTuner.OFF_HEAP_PROPERTIES.exists(platform.isPropertyExcluded) &&
-      !getBaselineSparkProperty("spark.memory.offHeap.enabled")
-        .exists(_.trim.equalsIgnoreCase("false"))
+      !offHeapDisabled
+
+  /**
+   * True when spark.memory.offHeap.enabled is enforced or preserved as false. Spark then ignores
+   * spark.memory.offHeap.size, so sizing counts no off-heap memory. This includes the hybrid scan
+   * default, even though hybrid scan normally uses off-heap memory.
+   */
+  private lazy val offHeapDisabled: Boolean =
+    getBaselineSparkProperty("spark.memory.offHeap.enabled")
+      .exists(_.trim.equalsIgnoreCase("false"))
 
   private def isDroppedOffHeapProperty(key: String): Boolean =
     offHeapExcluded && AutoTuner.OFF_HEAP_PROPERTIES.contains(key)

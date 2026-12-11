@@ -521,6 +521,397 @@
                 </dependency>
             </dependencies>
         </profile>
+        <!--
+          Spark 4 profiles: build with -Pscala213 on JDK 17 or later. Each sets scala.binary.version
+          itself, so a build without -Pscala213 still resolves and reaches the enforcer rule.
+          Spark 4.2 and later get profiles once Delta and Iceberg publish runtimes for them, which
+          the tests need.
+        -->
+        <profile>
+            <id>spark400</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>400</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>400</buildver>
+                <spark.version>${spark400.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark40x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.1</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark40x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark401</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>401</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>401</buildver>
+                <spark.version>${spark401.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark40x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.1</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark40x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark402</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>402</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>402</buildver>
+                <spark.version>${spark402.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark40x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.1</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark40x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark403</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>403</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>403</buildver>
+                <spark.version>${spark403.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark40x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.1</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark40x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark404</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>404</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>404</buildver>
+                <spark.version>${spark404.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark40x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.1</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark40x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark405</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>405</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>405</buildver>
+                <spark.version>${spark405.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark40x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.1</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark40x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark410</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>410</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>410</buildver>
+                <spark.version>${spark410.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark41x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.2</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark411</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>411</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>411</buildver>
+                <spark.version>${spark411.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark41x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.2</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark412</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>412</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>412</buildver>
+                <spark.version>${spark412.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark41x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.2</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark413</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>413</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>413</buildver>
+                <spark.version>${spark413.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark41x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.2</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
+            <id>spark414</id>
+            <activation>
+                <property>
+                    <name>buildver</name>
+                    <value>414</value>
+                </property>
+            </activation>
+            <properties>
+                <buildver>414</buildver>
+                <spark.version>${spark414.version}</spark.version>
+                <delta.core.artifactory>${delta.core.artifactory.spark41x}</delta.core.artifactory>
+                <delta.core.version>${delta44x.version}</delta.core.version>
+                <hadoop.version>3.4.2</hadoop.version>
+                <iceberg.spark.artifact>${iceberg.spark41x.artifact}</iceberg.spark.artifact>
+                <iceberg.spark.runtime.version>${iceberg.spark4x.runtime.version}</iceberg.spark.runtime.version>
+                <scala.binary.version>2.13</scala.binary.version>
+            </properties>
+            <dependencies>
+                <!-- Version/scope come from dependencyManagement. -->
+                <dependency>
+                    <groupId>org.apache.spark</groupId>
+                    <artifactId>spark-connect_${scala.binary.version}</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <!-- Rules and version come from pluginManagement. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <profile>
             <!--
               Define a profile to be used for release. This profile
@@ -544,7 +935,7 @@
             <id>scala213</id>
             <properties>
                 <scala.binary.version>2.13</scala.binary.version>
-                <scala.version>2.13.14</scala.version>
+                <scala.version>2.13.18</scala.version>
                 <scalatest.version>3.2.19</scalatest.version>
                 <scala.wconf.args>-Wconf:cat=deprecation:s,cat=lint-adapted-args:e</scala.wconf.args>
             </properties>
@@ -616,18 +1007,29 @@
         <spark355.version>3.5.5</spark355.version>
         <spark356.version>3.5.6</spark356.version>
         <spark357.version>3.5.7</spark357.version>
+        <spark400.version>4.0.0</spark400.version>
+        <spark401.version>4.0.1</spark401.version>
+        <spark402.version>4.0.2</spark402.version>
+        <spark403.version>4.0.3</spark403.version>
+        <spark404.version>4.0.4</spark404.version>
+        <spark405.version>4.0.5</spark405.version>
+        <spark410.version>4.1.0</spark410.version>
+        <spark411.version>4.1.1</spark411.version>
+        <spark412.version>4.1.2</spark412.version>
+        <spark413.version>4.1.3</spark413.version>
+        <spark414.version>4.1.4</spark414.version>
         <!-- Define default versions for other dependencies -->
         <scala.binary.version>2.12</scala.binary.version>
-        <scala.plugin.version>4.3.0</scala.plugin.version>
+        <scala.plugin.version>4.9.10</scala.plugin.version>
         <scalatest-maven-plugin.version>2.0.2</scalatest-maven-plugin.version>
         <maven.clean.plugin.version>3.2.0</maven.clean.plugin.version>
-        <scala.version>2.12.18</scala.version>
+        <scala.version>2.12.21</scala.version>
         <snakeyaml.version>2.0</snakeyaml.version>
         <scallop.version>3.5.1</scallop.version>
         <scalatest.version>3.2.19</scalatest.version>
         <spark.version.classifier>spark${buildver}</spark.version.classifier>
         <target.classifier>${spark.version.classifier}</target.classifier>
-        <maven.jar.plugin.version>3.2.0</maven.jar.plugin.version>
+        <maven.jar.plugin.version>3.3.0</maven.jar.plugin.version>
         <maven.source.plugin.version>3.3.1</maven.source.plugin.version>
         <flatten.maven.plugin.version>1.6.0</flatten.maven.plugin.version>
         <maven.artifact.version>3.9.0</maven.artifact.version>
@@ -641,6 +1043,8 @@
           Iceberg artifacts are suffixed by the spark major version they are built against and the
           scala binaries.
         -->
+        <iceberg.spark41x.artifact>iceberg-spark-runtime-4.1_${scala.binary.version}</iceberg.spark41x.artifact>
+        <iceberg.spark40x.artifact>iceberg-spark-runtime-4.0_${scala.binary.version}</iceberg.spark40x.artifact>
         <iceberg.spark35x.artifact>iceberg-spark-runtime-3.5_${scala.binary.version}</iceberg.spark35x.artifact>
         <iceberg.spark34x.artifact>iceberg-spark-runtime-3.4_${scala.binary.version}</iceberg.spark34x.artifact>
         <iceberg.spark33x.artifact>iceberg-spark-runtime-3.3_${scala.binary.version}</iceberg.spark33x.artifact>
@@ -654,6 +1058,8 @@
              Default iceberg.spark.runtime.version (overridden by JDK profiles jdk9-and-above)
         -->
         <iceberg.spark32x.runtime.version>1.4.3</iceberg.spark32x.runtime.version>
+        <!-- Spark 4 profiles -->
+        <iceberg.spark4x.runtime.version>1.12.0</iceberg.spark4x.runtime.version>
         <iceberg.spark.runtime.version>1.6.1</iceberg.spark.runtime.version>
         <!-- properties used for DeltaLake -->
         <delta10x.version>1.0.1</delta10x.version>
@@ -666,9 +1072,13 @@
         <delta24x.version>2.4.0</delta24x.version>
         <delta31x.version>3.1.0</delta31x.version>
         <delta33x.version>3.3.2</delta33x.version>
+        <delta44x.version>4.4.1</delta44x.version>
         <delta.core.version>${delta24x.version}</delta.core.version>
         <delta.core.artifactory>delta-core_${scala.binary.version}</delta.core.artifactory>
         <delta.core.artifactory.post35>delta-spark_${scala.binary.version}</delta.core.artifactory.post35>
+        <!-- Delta 4.1.0 and later publish one artifact for each Spark 4 line. -->
+        <delta.core.artifactory.spark40x>delta-spark_4.0_${scala.binary.version}</delta.core.artifactory.spark40x>
+        <delta.core.artifactory.spark41x>delta-spark_4.1_${scala.binary.version}</delta.core.artifactory.spark41x>
         <!-- environment properties -->
         <!--
             Set the elide level to 2001 to disable Scala asserts in source code by default.
@@ -685,7 +1095,11 @@
         <elide.level>${elide.level.dev}</elide.level>
         <maven-compiler-plugin.version>3.11.0</maven-compiler-plugin.version>
         <maven.compiler.source>${java.version}</maven.compiler.source>
-        <maven.compiler.target>${java.version}</maven.compiler.target>
+        <!--
+            No maven.compiler.target: scala-maven-plugin passes it to scalac as -release, which
+            hides the JDK classes newer than that release, such as the java.lang.Record that
+            Spark 4.1 extends. scalac's default target is Java 8.
+        -->
         <maven.scaladoc.skip>false</maven.scaladoc.skip>
         <maven.scalastyle.skip>false</maven.scalastyle.skip>
         <!-- JVM arguments for JDK 9+ module system compatibility (empty for JDK 8) -->
@@ -868,6 +1282,40 @@
                 </includes>
             </resource>
         </resources>
+        <pluginManagement>
+            <plugins>
+                <!--
+                  Spark 4 is published only for Scala 2.13 and needs Java 17. The Spark 4 profiles
+                  add these rules, so a build without them stops at validate with the fix.
+                -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-enforcer-plugin</artifactId>
+                    <version>3.5.0</version>
+                    <executions>
+                        <execution>
+                            <id>enforce-spark4-build</id>
+                            <goals>
+                                <goal>enforce</goal>
+                            </goals>
+                            <configuration>
+                                <rules>
+                                    <requireProperty>
+                                        <property>scala.version</property>
+                                        <regex>2\.13\..*</regex>
+                                        <regexMessage>Spark ${spark.version} is built only for Scala 2.13. Add -Pscala213 to the build.</regexMessage>
+                                    </requireProperty>
+                                    <requireJavaVersion>
+                                        <version>[17,)</version>
+                                        <message>Spark ${spark.version} needs Java 17 or later. Build with JDK 17 or later.</message>
+                                    </requireJavaVersion>
+                                </rules>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -936,7 +1384,7 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
-                <version>3.2.4</version>
+                <version>3.6.0</version>
                 <executions>
                     <execution>
                         <phase>package</phase>
@@ -1186,7 +1634,7 @@
                 <configuration>
                     <encoding>${platform-encoding}</encoding>
                     <source>${maven.compiler.source}</source>
-                    <target>${maven.compiler.target}</target>
+                    <target>${java.version}</target>
                 </configuration>
             </plugin>
         </plugins>

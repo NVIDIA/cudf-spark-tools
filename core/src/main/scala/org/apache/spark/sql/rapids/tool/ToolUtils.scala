@@ -26,11 +26,12 @@ import com.nvidia.spark.rapids.tool.profiling.ProfileUtils.replaceDelimiter
 import com.nvidia.spark.rapids.tool.qualification.QualOutputWriter
 import org.apache.maven.artifact.versioning.ComparableVersion
 
-import org.apache.spark.internal.{config, Logging}
+import org.apache.spark.internal.config
 import org.apache.spark.sql.rapids.tool.plangraph.SparkPlanGraphNode
 import org.apache.spark.sql.rapids.tool.util.SparkRuntime
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
-object ToolUtils extends Logging {
+object ToolUtils extends ToolsLogging {
   // List of recommended file-encodings on the GPUs.
   val SUPPORTED_ENCODINGS = Seq("UTF-8")
   // the prefix of keys defined by the cuDF plugin
@@ -58,7 +59,8 @@ object ToolUtils extends Logging {
     "340" -> new ComparableVersion("3.4.0"), // introduces jsonProtocolChanges
     "350" -> new ComparableVersion("3.5.0"), // introduces windowGroupLimit
     "356" -> new ComparableVersion("3.5.6"),
-    "357" -> new ComparableVersion("3.5.7")  // default build version
+    "357" -> new ComparableVersion("3.5.7"), // default build version
+    "400" -> new ComparableVersion("4.0.0")  // introduces ResultQueryStage
   )
 
   // Property to check the spark runtime version. We need this outside of test module as we
@@ -115,6 +117,10 @@ object ToolUtils extends Logging {
 
   def isSpark350OrLater(sparkVersion: String = sparkRuntimeVersion): Boolean = {
     compareToSparkVersion(sparkVersion, "350") >= 0
+  }
+
+  def isSpark400OrLater(sparkVersion: String = sparkRuntimeVersion): Boolean = {
+    compareToSparkVersion(sparkVersion, "400") >= 0
   }
 
   def isPluginEnabled(properties: Map[String, String]): Boolean = {

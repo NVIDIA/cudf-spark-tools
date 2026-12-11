@@ -15,9 +15,9 @@
  */
 package com.nvidia.spark.rapids.tool
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.network.util.ByteUnit
 import org.apache.spark.sql.rapids.tool.util.StringUtils
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 object GpuTypes {
   val A100 = "a100"
@@ -103,7 +103,7 @@ case object A10GGpu extends GpuDevice {
   override def toString: String = GpuTypes.A10G
 }
 
-object GpuDevice extends Logging {
+object GpuDevice extends ToolsLogging {
   val DEFAULT: GpuDevice = T4Gpu
 
   lazy val deviceMap: Map[String, GpuDevice] = Map(

@@ -23,13 +23,13 @@ import scala.jdk.CollectionConverters._
 
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Contains util methods to interact with Spark/Hadoop configurations.
  */
-object RapidsToolsConfUtil extends Logging {
+object RapidsToolsConfUtil extends ToolsLogging {
   private val RAPIDS_TOOLS_HADOOP_CONF_PREFIX = s"${RAPIDS_TOOLS_SYS_PROP_PREFIX}hadoop."
   // Directory name inside resources that hosts all the configurations in plain properties format
   private val CONFIG_DIR = "/configs"

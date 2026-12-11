@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,9 +22,9 @@ import com.nvidia.spark.rapids.tool.planparser.hive.HiveParseHelper
 import com.nvidia.spark.rapids.tool.planparser.ops.{OpTypes, UnsupportedExprOpRef}
 import com.nvidia.spark.rapids.tool.qualification.PluginTypeChecker
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.AppBase
 import org.apache.spark.sql.rapids.tool.plangraph.SparkPlanGraphNode
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Base parser for data source scan execution nodes (e.g., FileSourceScanExec, BatchScan).
@@ -60,7 +60,7 @@ class BaseSourceScanExecParser(
   sqlID = sqlID,
   execName = execName,
   app = app
-) with Logging {
+) with ToolsLogging {
   /**
    * Cached speedup factor calculated for this scan operation.
    * This value is computed based on the file format and schema compatibility with GPU execution.

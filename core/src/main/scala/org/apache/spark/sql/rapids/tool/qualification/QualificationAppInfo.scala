@@ -26,11 +26,11 @@ import com.nvidia.spark.rapids.tool.planparser.{ExecInfo, PlanInfo, SQLPlanParse
 import com.nvidia.spark.rapids.tool.qualification._
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.scheduler.{SparkListener, SparkListenerEvent}
 import org.apache.spark.sql.rapids.tool.{AppBase, AppEventlogProcessException, ClusterSummary, FailureApp, GpuEventLogException, IncorrectAppStatusException, MlOps, MlOpsEventLogType, SupportedMLFuncsName, ToolUtils}
 import org.apache.spark.sql.rapids.tool.annotation.{Calculated, WallClock}
 import org.apache.spark.sql.rapids.tool.store.StageModel
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 class QualificationAppInfo(
@@ -42,7 +42,7 @@ class QualificationAppInfo(
     mlOpsEnabled: Boolean = false,
     penalizeTransitions: Boolean = true,
     platform: Platform)
-  extends AppBase(eventLogInfo, hadoopConf, Some(platform)) with Logging {
+  extends AppBase(eventLogInfo, hadoopConf, Some(platform)) with ToolsLogging {
 
   var lastJobEndTime: Option[Long] = None
   var lastSQLEndTime: Option[Long] = None
@@ -967,7 +967,7 @@ case class StageQualSummaryInfo(
     stageWallclockDuration: Long = 0,
     unsupportedExecs: Seq[ExecInfo] = Seq.empty)
 
-object QualificationAppInfo extends Logging {
+object QualificationAppInfo extends ToolsLogging {
   // Below is the total time taken whenever there are ColumnarToRow or RowToColumnar transitions
   // This includes the time taken to convert the data from one format to another and the time taken
   // to transfer the data from CPU to GPU and vice versa. Current transfer rate is 1GB/s and is

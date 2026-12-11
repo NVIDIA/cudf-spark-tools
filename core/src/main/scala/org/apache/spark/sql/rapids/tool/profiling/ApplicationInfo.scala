@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,11 +22,11 @@ import com.nvidia.spark.rapids.tool.{EventLogInfo, Platform, PlatformFactory}
 import com.nvidia.spark.rapids.tool.analysis.AppSQLPlanAnalyzer
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.scheduler._
 import org.apache.spark.sql.execution.metric.SQLMetricInfo
 import org.apache.spark.sql.rapids.tool.AppBase
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanInfo
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 class SparkPlanInfoWithStage(
@@ -188,7 +188,7 @@ class ApplicationInfo(
     eLogInfo: EventLogInfo,
     platform: Platform = PlatformFactory.createInstance(),
     enableDiagnosticViews: Boolean = false)
-  extends AppBase(Some(eLogInfo), Some(hadoopConf), Some(platform)) with Logging {
+  extends AppBase(Some(eLogInfo), Some(hadoopConf), Some(platform)) with ToolsLogging {
 
   private lazy val eventProcessor = new EventsProcessor(this)
 

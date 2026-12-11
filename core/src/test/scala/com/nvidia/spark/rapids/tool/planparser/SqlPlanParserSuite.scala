@@ -125,7 +125,10 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
         val smj = allChildren.filter(_.exec == "SortMergeJoin")
         val bhj = allChildren.filter(_.exec == "BroadcastHashJoin")
         val (execInfoSize, wholeStagesSize, numSupported, expChildren, numSort, numSMJ, numBHJ) =
-          if (ToolUtils.isSpark320OrLater(sparkVersion)) {
+          if (ToolUtils.isSpark400OrLater(sparkVersion)) {
+            // Spark 4 adds a ResultQueryStage exec under AdaptiveSparkPlan.
+            (15, 4, 4, 8, 1, 0, 1)
+          } else if (ToolUtils.isSpark320OrLater(sparkVersion)) {
             // - The plan has BroadcastExchange which will change the expected number of execs.
             //   Keeping in mind that the parser marks duplicate execs as "shouldRemove" instead of
             //   deleting them
@@ -198,7 +201,11 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
         } else {
           Seq(x)
         }).flatten.reverse
-        val expectedOrder = if (ToolUtils.isSpark320OrLater()) {
+        val expectedOrder = if (ToolUtils.isSpark400OrLater()) {
+          // Spark 4 adds ResultQueryStage under AdaptiveSparkPlan.
+          Seq("LocalTableScan", "Expand", "HashAggregate", "Exchange", "AQEShuffleRead",
+            "HashAggregate", "ResultQueryStage", "AdaptiveSparkPlan")
+        } else if (ToolUtils.isSpark320OrLater()) {
           // Order should be: LocalTableScan, Expand, HashAggregate, Exchange,
           // AQEShuffleRead, HashAggregate, AdaptiveSparkPlan
           Seq("LocalTableScan", "Expand", "HashAggregate", "Exchange", "AQEShuffleRead",
@@ -1221,7 +1228,8 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
     }
   }
 
-  test("ParseUrl is supported") {
+  runConditionalTest("ParseUrl is supported",
+    checkExprNameMappingForSpark) {
     // Verify that each partToExtract expression causes the parse_url to be renamed.
     SQLPlanParser.unsupportedParseURLParts.foreach { part =>
       val partLC = part.toLowerCase
@@ -1490,7 +1498,8 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
     }
   }
 
-  test("current_database is not listed as unsupported: issue-547") {
+  runConditionalTest("current_database is not listed as unsupported: issue-547",
+    checkExprNameMappingForSpark) {
     // current_database is a scalar value that does not cause any CPU fallbacks
     // we should not list it as unsupported expression if it appears in the SQL.
     TrampolineUtil.withTempDir { parquetoutputLoc =>

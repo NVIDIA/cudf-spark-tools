@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,8 +23,8 @@ import scala.util.control.NonFatal
 import org.apache.hadoop.conf.Configuration
 import org.apache.hadoop.fs.Path
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.FSUtils
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Class for writing local files, allows writing to distributed file systems.
@@ -33,7 +33,7 @@ class ToolTextFileWriter(
     finalOutputDir: String,
     logFileName: String,
     finalLocationText: String,
-    hadoopConf: Option[Configuration] = None) extends Logging {
+    hadoopConf: Option[Configuration] = None) extends ToolsLogging {
 
   private val textOutputLoc = s"$finalOutputDir/$logFileName"
 

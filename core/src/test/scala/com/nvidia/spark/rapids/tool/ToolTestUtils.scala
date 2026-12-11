@@ -105,6 +105,10 @@ object ToolTestUtils extends Logging {
       .appName(appName)
       .config("spark.eventLog.enabled", "true")
       .config("spark.eventLog.dir", eventLogDir.getAbsolutePath)
+      // Spark 4 rolls and compresses event logs by default, and some tests read the returned
+      // log as one plain file, as Spark 3 writes it.
+      .config("spark.eventLog.rolling.enabled", "false")
+      .config("spark.eventLog.compress", "false")
     if (enableHive) {
       sparkBuilder.enableHiveSupport()
     }

@@ -17,8 +17,8 @@ package com.nvidia.spark.rapids.tool.profiling
 
 import com.nvidia.spark.rapids.tool.ToolTextFileWriter
 import org.apache.commons.lang3.StringUtils
-import org.json4s.DefaultFormats
-import org.json4s.jackson.Serialization
+
+import org.apache.spark.sql.rapids.tool.util.stubs.JsonAPIHelper
 
 
 /**
@@ -28,8 +28,6 @@ import org.json4s.jackson.Serialization
  */
 class ProfileOutputWriter(val outputDir: String, filePrefix: String, numOutputRows: Int,
     outputCSV: Boolean = false) {
-
-  implicit val formats: DefaultFormats.type = DefaultFormats
 
   private val textFileWriter = new ToolTextFileWriter(outputDir,
     s"$filePrefix.log", "Profile summary")
@@ -103,8 +101,6 @@ class ProfileOutputWriter(val outputDir: String, filePrefix: String, numOutputRo
  */
 object ProfileOutputWriter {
 
-  implicit val formats: DefaultFormats.type = DefaultFormats
-
   val CSVDelimiter = ","
 
   private def stringIfempty(str: String): String = {
@@ -152,7 +148,7 @@ object ProfileOutputWriter {
       val jsonWriter = new ToolTextFileWriter(outputDir, s"${fileName}.json", s"$headerText JSON:")
       try {
         outRows.foreach { row =>
-          jsonWriter.write(Serialization.write(row) + "\n")
+          jsonWriter.write(JsonAPIHelper.api.write(row) + "\n")
         }
       } finally {
         jsonWriter.close()
@@ -184,7 +180,7 @@ object ProfileOutputWriter {
       val fileName = ProfileOutputWriter.sanitizeFileName(headerText)
       val jsonWriter = new ToolTextFileWriter(outputDir, s"${fileName}.json", s"$headerText JSON:")
       try {
-        jsonWriter.write(Serialization.writePretty(results) + "\n")
+        jsonWriter.write(JsonAPIHelper.api.writePretty(results) + "\n")
       } finally {
         jsonWriter.close()
       }

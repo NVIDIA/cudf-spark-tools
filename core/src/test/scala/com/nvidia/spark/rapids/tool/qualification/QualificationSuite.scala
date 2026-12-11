@@ -365,7 +365,8 @@ class QualificationSuite extends BaseWithSparkSuite {
     }
   }
 
-  test("custom reasons for operators disabled by default") {
+  runConditionalTest("custom reasons for operators disabled by default",
+    checkExprNameMappingForSpark) {
     QToolTestCtxtBuilder()
       .withEvLogProvider(
         EventlogProviderImpl("create an app with json op")

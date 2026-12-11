@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,9 +20,9 @@ import com.nvidia.spark.rapids.tool.profiling.AppStatusResult
 import java.util.concurrent.ConcurrentHashMap
 import scala.jdk.CollectionConverters._
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.qualification.{QualAppMainSummary, QualificationSummaryInfo}
 import org.apache.spark.sql.rapids.tool.util.RapidsToolsConfUtil
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 /**
@@ -99,7 +99,7 @@ class DetailedQualToolResultBuilder extends QualToolResultBuilder {
   }
 }
 
-object QualToolResultBuilder extends Logging {
+object QualToolResultBuilder extends ToolsLogging {
   private def detailed(): DetailedQualToolResultBuilder = {
     logInfo("Building Detailed Report")
     new DetailedQualToolResultBuilder()

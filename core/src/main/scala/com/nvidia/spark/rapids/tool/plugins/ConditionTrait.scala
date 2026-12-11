@@ -16,7 +16,7 @@
 
 package com.nvidia.spark.rapids.tool.plugins
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * A trait that defines a condition that can be evaluated against a target object.
@@ -43,7 +43,7 @@ import org.apache.spark.internal.Logging
  *   val isEnabled = isDatabricks.eval(autoTuner)
  * }}}
  */
-trait ConditionTrait[T] extends Logging {
+trait ConditionTrait[T] extends ToolsLogging {
   /**
    * Evaluates this condition against the given target object.
    *

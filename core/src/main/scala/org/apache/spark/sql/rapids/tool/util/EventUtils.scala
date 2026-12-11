@@ -23,16 +23,14 @@ import scala.util.{Failure, Success, Try}
 import scala.util.control.NonFatal
 import scala.util.matching.Regex
 
-import org.json4s.JInt
-import org.json4s.jackson.JsonMethods.parse
-
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.execution.ui.{SparkListenerSQLExecutionEnd, SparkListenerSQLExecutionStart}
+import org.apache.spark.sql.rapids.tool.util.stubs.JsonAPIHelper
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Utility containing the implementation of helpers used for parsing data from event.
  */
-object EventUtils extends Logging {
+object EventUtils extends ToolsLogging {
   // A decimal literal, optionally in exponent form. Double.toString switches to E-notation
   // below 1e-3, so excluding it would silently drop the small averages this exists to read.
   // Type suffixes ("3d", "5f"), NaN and Infinity still fail the digits-first shape, and the
@@ -51,9 +49,7 @@ object EventUtils extends Logging {
    * See https://github.com/NVIDIA/cudf-spark-tools/issues/1927.
    */
   def readApplicationExitCode(line: String): Option[Int] = {
-    Try(parse(line) \ "ExitCode").toOption.collect {
-      case JInt(value) if value.isValidInt => value.toInt
-    }
+    JsonAPIHelper.api.readIntField(line, "ExitCode")
   }
 
   // Set to keep track of missing classes
@@ -354,34 +350,12 @@ object EventUtils extends Logging {
     }
   }
 
-  private lazy val runtimeEventFromJsonMethod = {
-    // Spark 3.4 and Databricks changed the signature on sparkEventFromJson
-    // Note that it is preferred we use reflection rather than checking Spark-runtime
-    // because some vendors may back-port features.
-    val c = Class.forName("org.apache.spark.util.JsonProtocol")
-    val m = Try {
-      // versions prior to spark3.4
-      c.getDeclaredMethod("sparkEventFromJson", classOf[org.json4s.JValue])
-    } match {
-      case Success(a) =>
-        (line: String) =>
-          a.invoke(null, parse(line)).asInstanceOf[org.apache.spark.scheduler.SparkListenerEvent]
-      case Failure(_) =>
-        // Spark3.4+ and databricks
-        val b = c.getDeclaredMethod("sparkEventFromJson", classOf[String])
-        (line: String) =>
-          b.invoke(null, line).asInstanceOf[org.apache.spark.scheduler.SparkListenerEvent]
-    }
-    m
-  }
-
   lazy val getEventFromJsonMethod:
     String => Option[org.apache.spark.scheduler.SparkListenerEvent] = {
-    // At this point, the method is already defined.
     // Note that the Exception handling is moved within the method to make it easier
     // to isolate the exception reason.
     (line: String) => Try {
-      runtimeEventFromJsonMethod.apply(line)
+      JsonAPIHelper.api.eventFromJson(line)
     } match {
       case Success(i) => Some(i)
       case Failure(e) =>

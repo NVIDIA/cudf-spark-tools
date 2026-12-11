@@ -24,8 +24,8 @@ import scala.collection.convert.ImplicitConversions.`collection AsScalaIterable`
 import com.nvidia.spark.rapids.tool.ToolTextFileWriter
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.ToolUtils
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Utility class to pull information about the runtime system and the properties of the build
@@ -34,7 +34,7 @@ import org.apache.spark.sql.rapids.tool.ToolUtils
  * It is expected that the list of properties in that file will grow depending on whether a
  * property helps understanding and investigating the tools output.
  */
-object RuntimeUtil extends Logging {
+object RuntimeUtil extends ToolsLogging {
   private val REPORT_LABEL = "NVIDIA cuDF plugin for Apache Spark Build/Runtime Information"
   private val REPORT_FILE_NAME = "runtime.properties"
 

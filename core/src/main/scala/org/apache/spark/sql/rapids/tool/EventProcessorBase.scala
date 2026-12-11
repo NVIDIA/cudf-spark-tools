@@ -24,13 +24,13 @@ import com.nvidia.spark.rapids.SparkRapidsBuildInfoEvent
 import com.nvidia.spark.rapids.tool.planparser.db.DBLogMetadataEvent
 import com.nvidia.spark.rapids.tool.profiling.{BlockManagerRemovedCase, DriverAccumCase, JobInfoClass, ProfileUtils, ResourceProfileInfoCase, SQLExecutionInfoClass, SQLPlanMetricsCase}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.scheduler._
 import org.apache.spark.sql.execution.ui._
 import org.apache.spark.sql.rapids.tool.util.{ConnectEventHandler, EventUtils, StringUtils}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 import org.apache.spark.sql.streaming.StreamingQueryListener
 
-abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener with Logging {
+abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener with ToolsLogging {
 
   def processAnyEvent(event: SparkListenerEvent): Unit = {
     event match {

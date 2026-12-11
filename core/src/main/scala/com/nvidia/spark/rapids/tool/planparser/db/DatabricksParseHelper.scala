@@ -25,14 +25,12 @@ import scala.util.matching.Regex
 import com.nvidia.spark.rapids.tool.plugins.{AppPropVersionExtractorTrait, ConditionTrait, OssOpMapperFromFileTrait, PropConditionOnSparkExtTrait}
 import com.nvidia.spark.rapids.tool.profiling.SQLAccumProfileResults
 import com.nvidia.spark.rapids.tool.views.IoMetrics
-import org.json4s.DefaultFormats
-import org.json4s.jackson.JsonMethods.parse
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.execution
 import org.apache.spark.sql.rapids.tool.{AppBase, UnsupportedMetricNameException}
-import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, SparkPlanInfo}
+import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, JsonAPIHelper, SparkPlanInfo}
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanExtensions.UpStreamSparkPlanInfoOps
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 import org.apache.spark.sql.rapids.tool.util.stubs.db.PhotonSparkPlanInfo
 
 
@@ -217,7 +215,7 @@ object PhotonParseHelper extends PropConditionOnSparkExtTrait {
  * An application is identified as Photon if any of the PHOTON_SPARK_PROPS keys contain
  * Photon-related values (e.g., sparkVersion contains "-photon-", runtimeEngine is "PHOTON").
  */
-object DatabricksParseHelper extends Logging {
+object DatabricksParseHelper extends ToolsLogging {
   /** Property keys for Databricks cluster metadata */
   val PROP_ALL_TAGS_KEY = "spark.databricks.clusterUsageTags.clusterAllTags"
   val PROP_TAG_CLUSTER_ID_KEY = "spark.databricks.clusterUsageTags.clusterId"
@@ -273,10 +271,8 @@ object DatabricksParseHelper extends Logging {
     // {"key":"DatabricksEnvironment","value":"workerenv-7026851462233806"}]
 
     case class ClusterTags(key: String, value: String)
-    implicit val formats = DefaultFormats
     try {
-      val listOfClusterTags = parse(clusterTag)
-      val clusterTagsMap = listOfClusterTags.extract[List[ClusterTags]].map(
+      val clusterTagsMap = JsonAPIHelper.api.extract[List[ClusterTags]](clusterTag).map(
         x => x.key -> x.value).toMap
       clusterTagsMap
     } catch {

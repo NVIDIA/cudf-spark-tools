@@ -237,3 +237,28 @@ class TestCalibration(SparkRapidsToolsUT):
             calibrate_speedups(speedups, {'args': {'c0': 0.5}})
         with pytest.raises(ValueError, match='does not accept the args'):
             calibrate_speedups(speedups, {'path': 'power.py', 'args': {'exponent': 2.0}})
+
+    def test_resolve_prefers_config_dir_over_builtin_and_cwd(self, tmp_path, monkeypatch):
+        """A relative plugin shipped in config_dir takes precedence over built-in and cwd plugins."""
+        config_dir = tmp_path / 'bundle'
+        config_dir.mkdir()
+        (config_dir / 'power.py').write_text(PLUGIN, encoding='utf-8')
+
+        cwd_dir = tmp_path / 'cwd'
+        (cwd_dir / 'calibrations').mkdir(parents=True)
+        (cwd_dir / 'calibrations' / 'power.py').write_text(
+            'def calibrate(speedup):\n    return speedup * 99.0\n', encoding='utf-8'
+        )
+        monkeypatch.chdir(cwd_dir)
+
+        speedups = pd.Series([1.0, 2.0], index=['a', 'b'])
+
+        # config_dir/power.py wins over both built-in calibrations/power.py and cwd/calibrations/power.py
+        custom = Calibration.load('power.py', {'factor': 5.0}, config_dir=str(config_dir))
+        pd.testing.assert_series_equal(custom.apply(speedups), speedups * 5.0)
+
+        # Without a local override in config_dir, built-in calibrations/power.py wins over cwd/calibrations/power.py
+        empty_config_dir = tmp_path / 'empty_bundle'
+        empty_config_dir.mkdir()
+        builtin = Calibration.load('power.py', {'c0': 2.0}, config_dir=str(empty_config_dir))
+        pd.testing.assert_series_equal(builtin.apply(speedups), speedups * 2.0)

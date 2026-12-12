@@ -318,7 +318,21 @@ class TestSpeedupCategory(SparkRapidsToolsUT):
         assert res['wasPredicted'].tolist() == [True, False, False]
         assert res['Estimated GPU Speedup'].tolist() == [2.0, 1.0, 1.0]
 
-        # Case 2: predict raises -> fallback for all apps with wasPredicted=False
+        # Case 2: non-finite speedups (NaN, inf) are marked unpredicted and defaulted to 1.0
+        non_finite_preds = pd.DataFrame({
+            'appId': ['app1', 'app2', 'app3'],
+            'speedup': [float('nan'), float('inf'), 2.5],
+            'appDuration_pred': [100, 200, 120],
+            'wasPredicted': [True, True, True],
+        })
+        monkeypatch.setattr(qual_mod, 'predict', lambda **_kwargs: non_finite_preds)
+        res = qual_mod.Qualification._Qualification__update_apps_with_prediction_info(  # pylint: disable=protected-access
+            fake_qual, all_apps, model_args
+        )
+        assert res['wasPredicted'].tolist() == [False, False, True]
+        assert res['Estimated GPU Speedup'].tolist() == [1.0, 1.0, 2.5]
+
+        # Case 3: predict raises -> fallback for all apps with wasPredicted=False
         monkeypatch.setattr(qual_mod, 'predict', lambda **_kwargs: (_ for _ in ()).throw(ValueError('empty')))
         res = qual_mod.Qualification._Qualification__update_apps_with_prediction_info(  # pylint: disable=protected-access
             fake_qual, all_apps, model_args

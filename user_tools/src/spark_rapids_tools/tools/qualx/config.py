@@ -38,7 +38,10 @@ def default_config_path() -> str:
 def get_config(path: str = None, *, cls: Type[QualxConfig] = QualxConfig, reload: bool = False) -> QualxConfig:
     """
     Get the config, loading on the first call, on reload, or when given a path other than the loaded one.
-    Featurizers and modifiers derived from the config are also reloaded when the config changes.
+    Featurizers, modifiers, and calibrations derived from the config are also reloaded when the config changes.
+
+    Note: The process-global config cache is not thread-safe and assumes at most one active config/prediction
+    per process at a time.
     """
     global _config  # pylint: disable=global-statement
 

@@ -2317,6 +2317,83 @@ class ProfilingAutoTunerSuite extends ProfilingAutoTunerSuiteBase {
     verifyRecommendedShuffleManagerVersion(autoTuner, expectedSmVersion = "330")
   }
 
+  // The other tests in this suite interpolate testSmVersion. That code has to
+  // be the shim the map returns for the Spark version the mock event log
+  // reports, including on a build profile whose own release has no shim.
+  test("test shuffle manager version expected by the suite matches the map") {
+    val platform = PlatformFactory.createInstance()
+    val found = platform.getShuffleManagerVersion(testSparkVersion)
+    assert(found == Some(testSmVersion),
+      s"suite expects $testSmVersion for Spark $testSparkVersion, map returned $found")
+  }
+
+  // The map-driven tests above take the expected shim from the map, so a
+  // wrong code would still pass. Pin the version-without-dots codes the
+  // plugin ships. Spark 4.1.0 is not here: there is no spark410 shim.
+  Seq(
+    "3.4.4" -> "344",
+    "3.5.8" -> "358",
+    "3.5.9" -> "359",
+    "4.0.1" -> "401",
+    "4.0.2" -> "402",
+    "4.0.3" -> "403",
+    "4.0.4" -> "404",
+    "4.0.5" -> "405",
+    "4.1.1" -> "411",
+    "4.1.2" -> "412",
+    "4.1.3" -> "413",
+    "4.1.4" -> "414",
+    "4.2.0" -> "420",
+    "4.2.1" -> "421"
+  ).foreach { case (sparkVersion, smVersion) =>
+    test(s"test shuffle manager version for spark release $sparkVersion") {
+      val platform = PlatformFactory.createInstance()
+      val found = platform.getShuffleManagerVersion(sparkVersion)
+      assert(found == Some(smVersion), s"lookup of $sparkVersion returned $found")
+      val infoProvider = getMockInfoProvider(0, Seq(0), Seq(0.0),
+        mutable.Map("spark.rapids.sql.enabled" -> "true",
+          "spark.plugins" -> "com.nvidia.spark.AnotherPlugin, com.nvidia.spark.SQLPlugin"),
+        Some(sparkVersion), Seq())
+      val autoTuner = buildAutoTunerForTests(infoProvider, PlatformFactory.createInstance())
+      verifyRecommendedShuffleManagerVersion(autoTuner, expectedSmVersion = smVersion)
+    }
+  }
+
+  // 3.5.10 has no shim and must not inherit 3.5.1. Spark 4.1.0 has no
+  // spark410 class (the plugin ships spark410db183 only).
+  Seq("3.5.10", "4.1.0").foreach { sparkVersion =>
+    test(s"test shuffle manager version for unsupported spark version $sparkVersion") {
+      val platform = PlatformFactory.createInstance()
+      val found = platform.getShuffleManagerVersion(sparkVersion)
+      assert(found.isEmpty, s"lookup of $sparkVersion returned $found")
+      val infoProvider = getMockInfoProvider(0, Seq(0), Seq(0.0),
+        mutable.Map("spark.rapids.sql.enabled" -> "true",
+          "spark.plugins" -> "com.nvidia.spark.AnotherPlugin, com.nvidia.spark.SQLPlugin"),
+        Some(sparkVersion), Seq())
+      val autoTuner = buildAutoTunerForTests(infoProvider, PlatformFactory.createInstance())
+      verifyUnsupportedSparkVersionForShuffleManager(autoTuner, sparkVersion)
+    }
+  }
+
+  // A vendor suffix still matches that release, and not a shorter numeric one.
+  Seq(
+    "3.2.0-amzn-1" -> "320",
+    "3.4.1-amzn-1" -> "341",
+    "3.5.6-amzn-1" -> "356"
+  ).foreach { case (sparkVersion, smVersion) =>
+    test(s"test shuffle manager version for spark suffix $sparkVersion") {
+      val platform = PlatformFactory.createInstance()
+      val found = platform.getShuffleManagerVersion(sparkVersion)
+      assert(found == Some(smVersion), s"lookup of $sparkVersion returned $found")
+      val infoProvider = getMockInfoProvider(0, Seq(0), Seq(0.0),
+        mutable.Map("spark.rapids.sql.enabled" -> "true",
+          "spark.plugins" -> "com.nvidia.spark.AnotherPlugin, com.nvidia.spark.SQLPlugin"),
+        Some(sparkVersion), Seq())
+      val autoTuner = buildAutoTunerForTests(infoProvider, PlatformFactory.createInstance())
+      verifyRecommendedShuffleManagerVersion(autoTuner, expectedSmVersion = smVersion)
+    }
+  }
+
   test("test shuffle manager version for unsupported databricks version") {
     val databricksVersion = "9.1.x-gpu-ml-scala2.12"
     val infoProvider = getMockInfoProvider(0, Seq(0), Seq(0.0),

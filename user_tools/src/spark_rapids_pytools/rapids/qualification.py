@@ -34,7 +34,11 @@ from spark_rapids_tools.tools.additional_heuristics import AdditionalHeuristics
 from spark_rapids_tools.tools.cluster_config_recommender import ClusterConfigRecommender
 from spark_rapids_tools.tools.qualification_stats_report import SparkQualificationStats
 from spark_rapids_tools.tools.qualx.qualx_main import predict
-from spark_rapids_tools.tools.speedup_category import SpeedupCategory
+from spark_rapids_tools.tools.speedup_category import (
+    SpeedupCategory,
+    validate_speedup_threshold,
+    with_speedup_threshold,
+)
 from spark_rapids_tools.tools.top_candidates import TopCandidates
 from spark_rapids_tools.tools.unsupported_ops_stage_duration import UnsupportedOpsStageDuration
 from spark_rapids_tools.utils.util import Utilities
@@ -157,6 +161,16 @@ class Qualification(QualificationCore):
             submission_mode = SubmissionMode.fromstring(submission_mode_arg)
         self.ctxt.set_ctxt('submissionMode', submission_mode)
 
+    def _process_speedup_threshold_arg(self) -> None:
+        """
+        Process the optional `--speedup_threshold` argument.
+        """
+        threshold = self.wrapper_options.get('speedupThreshold')
+        self.ctxt.set_ctxt(
+            'speedupThreshold',
+            None if threshold is None else validate_speedup_threshold(threshold),
+        )
+
     def _process_custom_args(self) -> None:
         """
         Qualification tool processes extra arguments:
@@ -185,6 +199,7 @@ class Qualification(QualificationCore):
         self._process_estimation_model_args()
         self._process_offline_cluster_args()
         self._process_submission_mode_arg()
+        self._process_speedup_threshold_arg()
         # This is noise to dump everything
         # self.logger.debug('%s custom arguments = %s', self.pretty_name(), self.ctxt.props['wrapperCtx'])
         super()._process_custom_args()
@@ -302,6 +317,10 @@ class Qualification(QualificationCore):
             self.ctxt.get_value('local', 'output', 'unsupportedOperators'))
         all_apps = unsupported_ops_obj.prepare_apps_with_unsupported_stages(processed_apps, unsupported_ops_df)
         apps_pruned_df = self.__remap_columns_and_prune(all_apps)
+        was_predicted_col = self.ctxt.get_value_silent('local', 'output', 'speedupCategories',
+                                                       'wasPredictedColumnName')
+        if was_predicted_col and was_predicted_col in all_apps.columns:
+            apps_pruned_df[was_predicted_col] = all_apps[was_predicted_col]
 
         # Apply additional heuristics to skip apps not suitable for GPU acceleration
         heuristics_ob = AdditionalHeuristics(
@@ -318,12 +337,15 @@ class Qualification(QualificationCore):
 
         apps_with_runtime_df = self.__assign_spark_runtime_to_apps(apps_grouped_df)
 
-        speedup_category_confs = self.ctxt.get_value('local', 'output', 'speedupCategories')
+        speedup_category_confs = self.__apply_speedup_threshold(
+            self.ctxt.get_value('local', 'output', 'speedupCategories'))
         speedup_category_ob = SpeedupCategory(speedup_category_confs)
         # Adds the Speedup Category Column to the DataFrame.
         # Also processes the SpeedUp assigned using some eligibility conditions present in the qualification-conf.yaml
         # in case that needs to be updated
         df_final_result = speedup_category_ob.build_category_column(apps_with_runtime_df)
+        if was_predicted_col and was_predicted_col in df_final_result.columns:
+            df_final_result = df_final_result.drop(columns=[was_predicted_col])
         # Fill the missing values in 'Not Recommended Reason' with N/A
         df_final_result['Not Recommended Reason'] = df_final_result['Not Recommended Reason'].fillna('N/A')
 
@@ -353,6 +375,20 @@ class Qualification(QualificationCore):
         return QualificationSummary(total_apps=total_apps,
                                     tools_processed_apps=df_final_result,
                                     comments=report_comments)
+
+    def __apply_speedup_threshold(self, speedup_category_confs: dict) -> dict:
+        """
+        Use the speedup threshold argument, if set, as the lower bound of the eligibility
+        condition on the estimated GPU speedup. The bound is otherwise the one in qualification-conf.yaml.
+        The speedup categories start at the threshold; any configured category bound below the threshold
+        is raised to the threshold, and bounds above it stay as configured.
+        """
+        threshold = self.ctxt.get_ctxt('speedupThreshold')
+        if threshold is None:
+            return speedup_category_confs
+
+        self.logger.info('Using speedup threshold as the lowest recommended speedup: %s', threshold)
+        return with_speedup_threshold(speedup_category_confs, threshold)
 
     @staticmethod
     def __map_cluster_info_table() -> dict:
@@ -607,16 +643,21 @@ class Qualification(QualificationCore):
                 'Failed to execute the prediction model. Using default speed up of 1.0 for all apps. '
                 'Reason - %s:%s', type(e).__name__, e)
 
+        was_predicted_col = self.ctxt.get_value_silent('local', 'output', 'speedupCategories',
+                                                       'wasPredictedColumnName')
         if predictions_df.empty:
             result_df = all_apps.copy()
             # If the prediction model fails, set the estimated GPU speedup to 1.0 and the estimated GPU duration to
             # the app duration.
             result_df['Estimated GPU Speedup'] = 1.0
             result_df['Estimated GPU Duration'] = result_df['App Duration']
+            if was_predicted_col:
+                result_df[was_predicted_col] = False
         else:
             result_info = self.ctxt.get_value('local', 'output', 'predictionModel', 'updateResult')
+            subset_cols = Utilities.get_valid_df_columns(result_info['subsetColumns'], predictions_df)
             # Merge with a left join to include all rows from all apps and relevant rows from model predictions
-            result_df = pd.merge(all_apps, predictions_df[result_info['subsetColumns']],
+            result_df = pd.merge(all_apps, predictions_df[subset_cols],
                                  how='left', left_on='App ID', right_on='appId')
             # Replace columns in all apps with values from corresponding XGBoost columns.
             for remap_column in result_info['remapColumns']:
@@ -625,8 +666,15 @@ class Qualification(QualificationCore):
                 result_df.drop(columns=dst_col, errors='ignore', inplace=True)
                 # Rename the source column to the destination column
                 result_df.rename(columns={src_col: dst_col}, errors='ignore', inplace=True)
-            # if the qualx does not have a speedup value, default to 1.0
-            result_df.fillna({'Estimated GPU Speedup': 1.0}, inplace=True)
+            speedup = pd.to_numeric(result_df['Estimated GPU Speedup'], errors='coerce')
+            finite_speedup = np.isfinite(speedup)
+            if was_predicted_col:
+                if was_predicted_col in result_df.columns:
+                    result_df[was_predicted_col] = result_df[was_predicted_col].eq(True) & finite_speedup
+                else:
+                    result_df[was_predicted_col] = finite_speedup
+            # if the qualx does not have a finite speedup value, default to 1.0
+            result_df['Estimated GPU Speedup'] = speedup.where(finite_speedup, 1.0)
             # if the qualx does not have a duration value, default to App Duration
             result_df.fillna({'Estimated GPU Duration': result_df['App Duration']}, inplace=True)
         # We need to be careful about other columns that depend on remapped columns

@@ -447,6 +447,7 @@ abstract class Platform(var gpuDevice: Option[GpuDevice],
     "3.4.1" -> "341",
     "3.4.2" -> "342",
     "3.4.3" -> "343",
+    "3.4.4" -> "344",
     "3.5.0" -> "350",
     "3.5.1" -> "351",
     "3.5.2" -> "352",
@@ -455,17 +456,43 @@ abstract class Platform(var gpuDevice: Option[GpuDevice],
     "3.5.5" -> "355",
     "3.5.6" -> "356",
     "3.5.7" -> "357",
-    "4.0.0" -> "400"
+    "3.5.8" -> "358",
+    "3.5.9" -> "359",
+    "4.0.0" -> "400",
+    "4.0.1" -> "401",
+    "4.0.2" -> "402",
+    "4.0.3" -> "403",
+    "4.0.4" -> "404",
+    "4.0.5" -> "405",
+    // Spark 4.1.0 has no spark410 shim (the plugin ships spark410db183 only).
+    "4.1.1" -> "411",
+    "4.1.2" -> "412",
+    "4.1.3" -> "413",
+    "4.1.4" -> "414",
+    "4.2.0" -> "420",
+    "4.2.1" -> "421"
   )
 
   /**
    * Determine the appropriate RapidsShuffleManager version based on the
-   * provided spark version.
+   * provided spark version. A supported release matches exactly or with a
+   * non-numeric suffix, such as "3.4.1-amzn-1" or "14.3.x-gpu-ml-scala2.12".
+   * A longer numeric release does not: "3.5.10" does not match "3.5.1".
    */
   def getShuffleManagerVersion(sparkVersion: String): Option[String] = {
     supportedShuffleManagerVersionMap.collectFirst {
-      case (supportedVersion, smVersion) if sparkVersion.contains(supportedVersion) => smVersion
+      case (supportedVersion, smVersion) if shuffleVersionMatches(
+          sparkVersion, supportedVersion) => smVersion
     }
+  }
+
+  // The character after the supported release must not be a digit.
+  private def shuffleVersionMatches(
+      sparkVersion: String,
+      supportedVersion: String): Boolean = {
+    sparkVersion.startsWith(supportedVersion) &&
+      (sparkVersion.length == supportedVersion.length ||
+        !sparkVersion.charAt(supportedVersion.length).isDigit)
   }
 
   /**

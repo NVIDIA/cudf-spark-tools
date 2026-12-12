@@ -104,14 +104,51 @@ class AppInfoProviderMockTest(val maxInput: Double,
 abstract class BaseAutoTunerSuite extends AnyFunSuite with BeforeAndAfterEach
   with Logging with AutoTunerStaticComments {
 
-  // Spark runtime version used for testing
-  def testSparkVersion: String = ToolUtils.sparkRuntimeVersion
+  // Mock event logs report this Spark release, and testSmVersion is its shim.
+  // A build whose release is in the map uses that release. Spark 4.1.0 is not:
+  // the plugin has no spark410 class, only spark410db183. Deleting the dots of
+  // SPARK_VERSION would expect spark410, and these suites fail on that profile.
+  // The newest mapped release on the same major.minor stays on the same side of
+  // the version gates as the build.
+  private lazy val shuffleManagerPlatform: Platform =
+    PlatformFactory.createInstance()
+
+  private def sparkReleaseLine(version: String): Option[String] = {
+    val parts = version.split("\\.", 3)
+    if (parts.length < 2 || !parts(0).forall(_.isDigit)) {
+      None
+    } else {
+      val minor = parts(1).takeWhile(_.isDigit)
+      if (minor.isEmpty) None else Some(s"${parts(0)}.$minor")
+    }
+  }
+
+  private lazy val resolvedTestSparkVersion: String = {
+    val runtime = ToolUtils.sparkRuntimeVersion
+    if (shuffleManagerPlatform.getShuffleManagerVersion(runtime).isDefined) {
+      runtime
+    } else {
+      val line = sparkReleaseLine(runtime)
+      val onLine = shuffleManagerPlatform.supportedShuffleManagerVersionMap
+        .iterator.map(_._1).filter { version =>
+          line.nonEmpty && sparkReleaseLine(version) == line
+        }.toSeq
+      if (onLine.nonEmpty) onLine.max
+      else shuffleManagerPlatform.latestSupportedShuffleManagerInfo._1
+    }
+  }
+
+  def testSparkVersion: String = resolvedTestSparkVersion
   // Earliest Spark version with reliable ProcessTreePythonVMemory metrics
   def reliableProcessTreeMetricsSparkVersion: String = "3.5.7"
   // Databricks version used for testing
   def testDatabricksVersion: String = "12.2.x-aarch64-scala2.12"
-  // RapidsShuffleManager version used for testing
-  def testSmVersion: String = testSparkVersion.filterNot(_ == '.')
+  // Shim for testSparkVersion. Not the build version with the dots removed:
+  // that code is missing when the build release has no plugin shim.
+  def testSmVersion: String = {
+    shuffleManagerPlatform.getShuffleManagerVersion(testSparkVersion)
+      .getOrElse(testSparkVersion.filterNot(_ == '.'))
+  }
   // RapidsShuffleManager version used for testing Databricks
   def testSmVersionDatabricks: String = "332db"
   //  Subclasses to provide the AutoTuner configuration to use

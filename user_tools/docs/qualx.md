@@ -467,6 +467,9 @@ The calibration is applied to the speedup of each app, after any rollup of its S
 
 The built-in `power.py` applies a power function of the predicted speedup: `max(c0 * raw_speedup^c1 + c2, floor)`.
 
+Relative plugin paths are resolved first under the config file's directory, then the built-in `calibrations/`
+directory, and finally the current working directory.
+
 A plugin is a Python file with one function, which returns a finite, positive speedup for each speedup it is given:
 ```python
 def calibrate(speedup: pd.Series, **args) -> pd.Series:

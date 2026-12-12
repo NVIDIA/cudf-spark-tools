@@ -45,15 +45,20 @@ _calibration_config = None  # the config that the calibration was loaded for
 
 
 def _resolve_plugin_path(path: str, config_dir: Optional[str] = None) -> str:
-    """Resolve a calibration plugin path."""
+    """
+    Resolve a calibration plugin path.
+
+    For relative paths, search config_dir (if given), then the built-in qualx package directory,
+    then the current working directory; within each, check calibrations/, plugins/, and the directory itself.
+    """
     expanded = os.path.expandvars(path)
     if os.path.isabs(expanded) and os.path.exists(expanded):
         return expanded
 
     qualx_dir = os.path.dirname(__file__)
-    search_dirs = [qualx_dir] + ([config_dir] if config_dir else []) + [os.getcwd()]
-    for subdir in ('calibrations', 'plugins', ''):
-        for base in search_dirs:
+    search_dirs = ([config_dir] if config_dir else []) + [qualx_dir, os.getcwd()]
+    for base in search_dirs:
+        for subdir in ('calibrations', 'plugins', ''):
             candidate = os.path.join(base, subdir, expanded)
             if os.path.exists(candidate):
                 return candidate

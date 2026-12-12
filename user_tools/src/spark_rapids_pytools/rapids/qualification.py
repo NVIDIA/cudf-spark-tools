@@ -666,13 +666,15 @@ class Qualification(QualificationCore):
                 result_df.drop(columns=dst_col, errors='ignore', inplace=True)
                 # Rename the source column to the destination column
                 result_df.rename(columns={src_col: dst_col}, errors='ignore', inplace=True)
+            speedup = pd.to_numeric(result_df['Estimated GPU Speedup'], errors='coerce')
+            finite_speedup = np.isfinite(speedup)
             if was_predicted_col:
                 if was_predicted_col in result_df.columns:
-                    result_df[was_predicted_col] = result_df[was_predicted_col].eq(True)
+                    result_df[was_predicted_col] = result_df[was_predicted_col].eq(True) & finite_speedup
                 else:
-                    result_df[was_predicted_col] = result_df['Estimated GPU Speedup'].notna()
-            # if the qualx does not have a speedup value, default to 1.0
-            result_df.fillna({'Estimated GPU Speedup': 1.0}, inplace=True)
+                    result_df[was_predicted_col] = finite_speedup
+            # if the qualx does not have a finite speedup value, default to 1.0
+            result_df['Estimated GPU Speedup'] = speedup.where(finite_speedup, 1.0)
             # if the qualx does not have a duration value, default to App Duration
             result_df.fillna({'Estimated GPU Duration': result_df['App Duration']}, inplace=True)
         # We need to be careful about other columns that depend on remapped columns

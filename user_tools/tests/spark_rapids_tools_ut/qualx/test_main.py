@@ -742,6 +742,41 @@ class TestMain(SparkRapidsToolsUT):
         finally:
             get_config(reload=True)  # reload config
 
+    def test_predict_features_app_level_zero_sql_duration(self, monkeypatch, tmp_path):
+        """Test that app-level predict_features preserves valid speedups when SQL Duration is zero or missing"""
+        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'aggregation: app\n')
+        raw_preds = np.array([2.0, 3.0])
+        dummy_model = MagicMock(feature_names=['numTasks_sum'])
+        dummy_model.predict.return_value = np.log(raw_preds) if LOG_LABEL else raw_preds
+        monkeypatch.setattr(f'{QUALX_MAIN}._get_model', lambda *_args, **_kwargs: dummy_model)
+        monkeypatch.setattr(f'{QUALX_MAIN}._get_calib_params', lambda *_args, **_kwargs: None)
+
+        raw_features = pd.DataFrame({
+            'appName': ['app1', 'app2'],
+            'appId': ['id1', 'id2'],
+            'appDuration': [1000, 3000],
+            'sqlID': [-1, -1],
+            'scaleFactor': [1, 1],
+            'Duration': [0.0, np.nan],
+            'fraction_supported': [1.0, 0.5],
+            'description': ['', ''],
+            'runType': ['CPU', 'CPU'],
+            'sparkRuntime': ['SPARK', 'SPARK'],
+            'numTasks_sum': [10.0, 20.0],
+        })
+
+        try:
+            get_config(config_path)
+            raw_features = impute(raw_features, expected_raw_features())
+            predictions, summary = predict_features(raw_features, platform='onprem', config=config_path)
+            assert predictions['speedup_pred'].tolist() == pytest.approx([2.0, 1.5])
+            assert summary['appId'].tolist() == ['id1', 'id2']
+            assert summary['fraction_supported'].tolist() == pytest.approx([0.0, 0.0])
+            assert summary['speedup'].tolist() == pytest.approx([2.0, 1.5])
+            assert summary['appDuration_pred'].tolist() == [500, 2000]
+        finally:
+            get_config(reload=True)  # reload config
+
     def test_predict_cli_passes_config(self, prediction, monkeypatch, tmp_path):
         """Test that _predict_cli forwards its config to predict rather than resetting to the default config"""
         config_path = write_config(tmp_path / 'qualx-conf.yaml', 'model_id: emr/yarn_cost/3\n')

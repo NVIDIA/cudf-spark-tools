@@ -27,6 +27,7 @@ Output files:
 - xgboost_predictions/per_sql.csv: per-sql speedup predictions.
 - xgboost_predictions/per_app.csv: raw (unformatted) per-application speedup predictions.
 - xgboost_predictions/features.csv: feature values used as input to model prediction.
+- xgboost_predictions/raw_features.parquet: raw feature values per sql, see [Raw Features](#raw-features).
 - xgboost_predictions/feature_importance.csv: shapley feature importance values for prediction dataset.
 - xgboost_predictions/shap_values: per-sql shapley values for prediction dataset.
 
@@ -402,4 +403,71 @@ In order to use a custom plugin, just reference it in the associated dataset JSO
         "split_function": "/path/to/custom_plugin.py"
     }
 }
+```
+
+### Prediction Settings
+
+The settings below are optional keys of the `qualx-conf.yaml` that is passed with `--qualx_config` to prediction, or to the qualification tool when it estimates speedups with QualX.
+
+#### Raw Features
+
+Prediction writes the raw feature rows that it predicted from, with their column types, beside `features.csv`:
+- `xgboost_predictions/raw_features.parquet`: one row per SQL.
+
+#### Model ID
+
+The model ID is any string that identifies the model (e.g., platform, cost basis, version):
+
+```yaml
+model_id: emr/yarn_cost/3
+```
+
+The `model_id` of the config is forwarded into `per_app.csv` under the column `modelId`, for every app.
+
+#### Calibration
+
+A calibration maps the speedup that the model predicts for an app to a calibrated speedup.
+It can be a built-in calibration, or a custom plugin that adheres to the interface:
+
+```yaml
+calibration:
+  path: power.py  # a built-in under calibrations/, or the path of a custom plugin file
+  args: {c0: 1.96, c1: 1.0, c2: -4.94, floor: 0.5}
+```
+
+The calibration is applied to the speedup of each app, after any rollup of its SQLs. The calibrated speedup is the
+`speedup` of `per_app.csv`. The predicted duration is scaled with it.
+
+`per_app.csv` keeps the speedup from before the calibration as the column `speedup_raw`. Without a
+`calibration`, the two columns are equal. An app without a prediction keeps the default speedup in both.
+
+The built-in `power.py` applies a power function of the predicted speedup: `max(c0 * raw_speedup^c1 + c2, floor)`.
+
+Relative plugin paths are resolved first under the config file's directory, then the built-in `calibrations/`
+directory, and finally the current working directory.
+
+A plugin is a Python file with one function, which returns a finite, positive speedup for each speedup it is given:
+```python
+def calibrate(speedup: pd.Series, **args) -> pd.Series:
+    """Map predicted speedups to calibrated speedups."""
+```
+
+This calibration is separate from `calib`, which fits parameters during training and applies them to each SQL.
+
+#### Featurizing and Predicting Separately
+
+Prediction extracts raw features and then predicts from them. The two steps can also be called as separate functions,
+so that feature rows can be stored and predicted later, or predicted again with another model or config:
+```python
+from spark_rapids_tools.api_v1 import QualCore
+from spark_rapids_tools.tools.qualx.qualx_main import featurize, predict_features
+
+qual_output = '/path/to/qual_output'
+
+# the raw feature rows of the apps in a qualification output
+features = featurize('onprem', qual_output, config='qualx-conf.yaml', qual_handlers=[QualCore(qual_output)])
+
+# the prediction for each row, and the prediction for each app
+predictions, per_app = predict_features(features, platform='onprem', model='custom_onprem.json',
+                                        config='qualx-conf.yaml')
 ```

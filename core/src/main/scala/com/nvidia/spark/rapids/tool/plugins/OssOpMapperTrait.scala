@@ -18,14 +18,11 @@ package com.nvidia.spark.rapids.tool.plugins
 
 import scala.util.matching.Regex
 
-import org.json4s.{DefaultFormats, Formats}
-import org.json4s.jackson.JsonMethods
-
 import org.apache.spark.sql.execution
 import org.apache.spark.sql.rapids.tool.AppBase
 import org.apache.spark.sql.rapids.tool.profiling.ApplicationInfo
 import org.apache.spark.sql.rapids.tool.util.UTF8Source
-import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, SparkPlanInfo}
+import org.apache.spark.sql.rapids.tool.util.stubs.{EnclosingClusterPolicy, JsonAPIHelper, SparkPlanInfo}
 import org.apache.spark.sql.rapids.tool.util.stubs.SparkPlanExtensions.UpStreamSparkPlanInfoOps
 import org.apache.spark.sql.rapids.tool.util.stubs.rapids.RAPIDSSparkPlanInfo
 
@@ -221,14 +218,11 @@ trait OssOpMapperFromFileTrait extends OssOpMapperTrait {
    */
   def buildOssSparkMapping(): Map[String, String] = {
     val jsonString = UTF8Source.fromResource(mappingFilePath).mkString
-    val json = JsonMethods.parse(jsonString)
-    // Implicitly define JSON formats for deserialization using DefaultFormats
-    implicit val formats: Formats = DefaultFormats
-    // Extract and deserialize the JValue object into a Map[String, String]
+    // Extract and deserialize the JSON into a Map[String, String]
     // TODO: Currently, only the first mapping in the list is used.
     //       This limitation exists because we cannot differentiate between
     //       these operators in the SparkPlan.
-    json.extract[Map[String, List[String]]]
+    JsonAPIHelper.api.extract[Map[String, List[String]]](jsonString)
       .iterator
       .map { case (k, v) => k -> v.head }
       .toMap

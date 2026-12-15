@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,8 @@ import java.util
 import scala.beans.BeanProperty
 import scala.jdk.CollectionConverters._
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.ValidatableProperties
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Root configuration container for tuning plugins and rules loaded from YAML.
@@ -278,7 +278,7 @@ class TuningPluginsConfig(
  * The default configuration is loaded from `bootstrap/tuningConfigs.yaml` in the resources
  * directory and provides a baseline set of tuning plugins and rules.
  */
-object TuningPluginsConfig extends Logging {
+object TuningPluginsConfig extends ToolsLogging {
 
   /**
    * The default priority assigned to plugins and rules when not explicitly specified.

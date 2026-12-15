@@ -21,11 +21,10 @@ import com.nvidia.spark.rapids.tool.planparser.UnsupportedExecSummary
 import com.nvidia.spark.rapids.tool.planparser.ops.OperatorCounter
 import com.nvidia.spark.rapids.tool.qualification.QualOutputWriter
 import org.apache.hadoop.conf.Configuration
-import org.json4s.DefaultFormats
-import org.json4s.jackson.Serialization
 
 import org.apache.spark.sql.rapids.tool.ToolUtils
 import org.apache.spark.sql.rapids.tool.qualification.{EstimatedPerSQLSummaryInfo, QualificationSummaryInfo}
+import org.apache.spark.sql.rapids.tool.util.stubs.JsonAPIHelper
 
 
 /**
@@ -101,15 +100,13 @@ class AppQualClusterInfoTable(
     override val rootDirectory: String,
     hadoopConf: Configuration) extends AppQualTable(tableMeta, rootDirectory, hadoopConf) {
 
-  implicit val formats: DefaultFormats.type = DefaultFormats
-
   override def writeCSVHeader(fWriter: ToolTextFileWriter): Unit = {
     // No headers for JSON file format
   }
 
   override def appendDataToWriter(fWriter: ToolTextFileWriter,
     rec: QualificationSummaryInfo): Unit = {
-    fWriter.writeLn(Serialization.writePretty(rec.clusterSummary))
+    fWriter.writeLn(JsonAPIHelper.api.writePretty(rec.clusterSummary))
   }
 }
 
@@ -119,8 +116,6 @@ class AppQualUdfReportTable(
     override val rootDirectory: String,
     hadoopConf: Configuration) extends AppQualTable(tableMeta, rootDirectory, hadoopConf) {
 
-  implicit val formats: DefaultFormats.type = DefaultFormats
-
   override def writeCSVHeader(fWriter: ToolTextFileWriter): Unit = {
     // No headers for JSON file format
   }
@@ -128,7 +123,7 @@ class AppQualUdfReportTable(
   override def appendDataToWriter(fWriter: ToolTextFileWriter,
     rec: QualificationSummaryInfo): Unit = {
     val udfReport = UdfReportBuilder.generateReport(rec)
-    fWriter.writeLn(Serialization.writePretty(udfReport))
+    fWriter.writeLn(JsonAPIHelper.api.writePretty(udfReport))
   }
 }
 

@@ -21,15 +21,15 @@ import scala.util.control.NonFatal
 import com.nvidia.spark.rapids.tool.{EventLogPathProcessor, PlatformFactory}
 import com.nvidia.spark.rapids.tool.tuning.TunerContext
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.AppFilterImpl
 import org.apache.spark.sql.rapids.tool.util.RapidsToolsConfUtil
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * A tool to analyze Spark event logs and determine if
  * they might be a good fit for running on the GPU.
  */
-object QualificationMain extends Logging {
+object QualificationMain extends ToolsLogging {
 
   def main(args: Array[String]): Unit = {
     val runResult =

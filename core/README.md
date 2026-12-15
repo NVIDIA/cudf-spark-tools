@@ -44,6 +44,18 @@ mvn -Dbuildver=357 clean package
 
 Run `mvn help:all-profiles` to list supported Spark versions.
 
+Spark 4 is published only for Scala 2.13 and needs Java 17. To build for a Spark 4 release, add `-Pscala213`
+and use JDK 17 or later. For instance to build Spark 4.0.0 you would use:
+
+```shell script
+mvn -Dbuildver=400 -Pscala213 clean package
+```
+
+A Spark 4 build that lacks either one stops before it compiles, with a message that names the fix:
+
+- without `-Pscala213`: `Spark 4.0.0 is built only for Scala 2.13. Add -Pscala213 to the build.`
+- on a JDK older than 17: `Spark 4.0.0 needs Java 17 or later. Build with JDK 17 or later.`
+
 ### Building JAR for release
 
 To build a release JAR file, run the profile `release`

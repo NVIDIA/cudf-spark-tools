@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -98,7 +98,7 @@ class Benchmark(
     // scalastyle:off println
     System.gc()  // ensures garbage from previous cases don't impact this one
     val separator = "-" * 80
-    for (wi <- 0 until warmUpIterations) {
+    for (_ <- 0 until warmUpIterations) {
       f(new ToolsTimer(-1))
     }
     val minIters = if (overrideNumIters != 0) overrideNumIters else minNumIters

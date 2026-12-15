@@ -19,10 +19,10 @@ import com.nvidia.spark.rapids.tool.PlatformNames
 import org.rogach.scallop.{ScallopConf, ScallopOption}
 import org.rogach.scallop.exceptions.ScallopException
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.AppFilterImpl
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
-class ProfileArgs(arguments: Seq[String]) extends ScallopConf(arguments) with Logging {
+class ProfileArgs(arguments: Seq[String]) extends ScallopConf(arguments) with ToolsLogging {
 
   banner("""
 Profiling tool for the NVIDIA cuDF plugin for Apache Spark

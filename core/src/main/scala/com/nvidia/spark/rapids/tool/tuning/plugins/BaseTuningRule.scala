@@ -23,7 +23,7 @@ import com.nvidia.spark.rapids.tool.plugins.ConditionTrait
 import com.nvidia.spark.rapids.tool.tuning.AutoTuner
 import com.nvidia.spark.rapids.tool.tuning.config.TuningRuleConfigEntry
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Abstract base class for implementing tuning rules in the cuDF plugin auto-tuning system.
@@ -143,7 +143,7 @@ abstract class BaseTuningRule extends TuningRuleTrait {
  *   }
  * }}}
  */
-object BaseTuningRule extends Logging {
+object BaseTuningRule extends ToolsLogging {
   /**
    * Creates a new Builder instance for constructing tuning rules.
    *

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,14 +18,14 @@ package com.nvidia.spark.rapids.tool.views.qualification
 
 import com.nvidia.spark.rapids.tool.ToolTextFileWriter
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.util.StringUtils
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 /**
  * This trait is used by the different report generators to write out the reports.
  */
-trait QualTableBuilderTrait[T] extends Logging {
+trait QualTableBuilderTrait[T] extends ToolsLogging {
   /**
    * The delimiter to use when writing out the CSV files.
    */

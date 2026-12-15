@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,7 +26,7 @@ import org.yaml.snakeyaml.{DumperOptions, LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.Constructor
 import org.yaml.snakeyaml.representer.Representer
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 /**
@@ -42,7 +42,8 @@ trait ValidatableProperties {
  *
  * @tparam T The type of configuration to load. Must be a subclass of [[ValidatableProperties]].
  */
-class PropertiesLoader[T <: ValidatableProperties](implicit classTag: ClassTag[T]) extends Logging {
+class PropertiesLoader[T <: ValidatableProperties](implicit classTag: ClassTag[T])
+    extends ToolsLogging {
   def loadFromContent(content: String): Option[T] = {
     val representer = new Representer(new DumperOptions())
     val constructor = new Constructor(classTag.runtimeClass.asInstanceOf[Class[T]],

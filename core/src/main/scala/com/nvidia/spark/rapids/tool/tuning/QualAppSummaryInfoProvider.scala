@@ -20,10 +20,10 @@ import com.nvidia.spark.rapids.tool.AppSummaryInfoBaseProvider
 import com.nvidia.spark.rapids.tool.analysis.{AggRawMetricsResult, AppSQLPlanAnalyzer}
 import com.nvidia.spark.rapids.tool.profiling.{DataSourceProfileResult, PySparkMemoryEvidence, ShuffleInputProvenance, ShuffleStageInputAnalysis}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.plangraph.ToolsPlanGraph
 import org.apache.spark.sql.rapids.tool.qualification.{QualificationAppInfo, QualificationSummaryInfo}
 import org.apache.spark.sql.rapids.tool.util.SparkRuntime
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Implementation of AppInfoPropertyGetter to wrap the output of the Qualification analysis.
@@ -41,7 +41,7 @@ class QualAppSummaryInfoProvider(
     val rawAggMetrics: AggRawMetricsResult,
     val dsInfo: Seq[DataSourceProfileResult],
     val sqlAnalyzer: Option[AppSQLPlanAnalyzer] = None)
-  extends AppSummaryInfoBaseProvider with Logging {
+  extends AppSummaryInfoBaseProvider with ToolsLogging {
   // Group data source info by location for distinct location calculations.
   // TODO: Should We only consider data sources from the final plan?
   //       And also drop the location is unknown.

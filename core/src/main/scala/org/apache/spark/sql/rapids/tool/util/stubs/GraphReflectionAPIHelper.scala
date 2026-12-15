@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,13 +16,11 @@
 
 package org.apache.spark.sql.rapids.tool.util.stubs
 
-import org.apache.spark.internal.Logging
-
 /**
  * Helper object to load the correct runtime GraphReflectionAPI implementation.
  * This is used to improve performance by avoiding try-catch blocks on every single component.
  */
-object GraphReflectionAPIHelper extends Logging {
+object GraphReflectionAPIHelper extends ToolsLogging {
   /**
    * Iterate through the available GraphReflectionAPI implementations and return the first one that
    * can be used to construct a SparkPlan Graph Node.

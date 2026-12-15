@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,7 +30,7 @@ object QualificationInfoUtils extends Logging {
 
   def randomStringFromCharList(length: Int, chars: Seq[Char]): String = {
     val sb = new StringBuilder
-    for (i <- 1 to length) {
+    for (_ <- 1 to length) {
       val randomNum = util.Random.nextInt(chars.length)
       sb.append(chars(randomNum))
     }
@@ -45,7 +45,7 @@ object QualificationInfoUtils extends Logging {
   def randomString(length: Int) = {
     val r = new scala.util.Random
     val sb = new StringBuilder
-    for (i <- 1 to length) {
+    for (_ <- 1 to length) {
       sb.append(r.nextPrintableChar)
     }
     sb.toString

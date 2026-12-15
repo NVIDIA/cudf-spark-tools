@@ -833,7 +833,7 @@ class AnalysisSuite extends AnyFunSuite {
         assert(Math.abs(cv - sd / av) < 1e-9, s"cv is not stddev/avg: $r")
         checkedCv += 1
       }
-      for (mom <- r.maxOverMean; av <- r.avg) {
+      for (mom <- r.maxOverMean; _ <- r.avg) {
         assert(mom >= 1.0 - 1e-9, s"max cannot be below the mean: $r")
       }
     }

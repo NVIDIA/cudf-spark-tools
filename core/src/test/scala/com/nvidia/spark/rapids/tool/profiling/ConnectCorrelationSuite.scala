@@ -82,17 +82,14 @@ class ConnectCorrelationSuite extends BaseNoSparkSuite {
   }
 
   /**
-   * Builds a SparkListenerSQLExecutionStart with the given jobTags via reflection,
-   * matching the 9-arg constructor introduced in Spark 3.5.
+   * Builds a SparkListenerSQLExecutionStart with the given jobTags via reflection.
+   * Spark 3.5's constructor takes 9 arguments, and Spark 4 adds jobGroupId as a 10th.
    */
   private def buildSQLStartEvent(executionId: Long, jobTags: Set[String])
       : SparkListenerSQLExecutionStart = {
     val planInfo = new SparkPlanInfo(
       "TestNode", "test", Nil, Map.empty[String, String], Nil)
-    val ctors = classOf[SparkListenerSQLExecutionStart].getConstructors
-    val ctor = ctors.find(_.getParameterCount == 9).getOrElse(
-      throw new AssertionError("Expected 9-arg SparkListenerSQLExecutionStart constructor"))
-    ctor.newInstance(
+    val args = Seq[AnyRef](
       java.lang.Long.valueOf(executionId),
       None,
       "desc",
@@ -101,7 +98,10 @@ class ConnectCorrelationSuite extends BaseNoSparkSuite {
       planInfo,
       java.lang.Long.valueOf(123000L),
       Map.empty[String, String],
-      jobTags).asInstanceOf[SparkListenerSQLExecutionStart]
+      jobTags)
+    val ctor = ConnectCorrelationSuite.sqlStartCtor
+    val ctorArgs = if (ctor.getParameterCount == 10) args :+ None else args
+    ctor.newInstance(ctorArgs: _*).asInstanceOf[SparkListenerSQLExecutionStart]
   }
 
   test("operationIdToSqlIds / operationIdToJobIds are initialized empty on AppBase") {
@@ -190,4 +190,11 @@ class ConnectCorrelationSuite extends BaseNoSparkSuite {
         "Non-Connect app should not populate operationIdToJobIds")
     }
   }
+}
+
+object ConnectCorrelationSuite {
+  private lazy val sqlStartCtor = classOf[SparkListenerSQLExecutionStart].getConstructors
+    .find(c => c.getParameterCount == 9 || c.getParameterCount == 10)
+    .getOrElse(throw new AssertionError(
+      "Expected a 9- or 10-arg SparkListenerSQLExecutionStart constructor"))
 }

@@ -24,9 +24,9 @@ import com.nvidia.spark.rapids.tool.profiling.{DataSourceProfileResult, Recommen
 import com.nvidia.spark.rapids.tool.tuning.config.TuningConfiguration
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.qualification.{QualificationAppInfo, QualificationSummaryInfo}
 import org.apache.spark.sql.rapids.tool.util.{PropertiesLoader, RapidsToolsConfUtil}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 case class TuningResult(
     appID: String,
@@ -43,7 +43,7 @@ case class TuningResult(
 case class TunerContext (
     outputRootDir: String,
     hadoopConf: Configuration,
-    tuningConfigsPath: Option[String]) extends Logging {
+    tuningConfigsPath: Option[String]) extends ToolsLogging {
 
   def getOutputPath: String = {
     // Return the root output directory (not the tuning subdirectory)
@@ -114,7 +114,7 @@ case class TunerContext (
   }
 }
 
-object TunerContext extends Logging {
+object TunerContext extends ToolsLogging {
   class Builder {
     private var outputRootDir: String = _
     private var hadoopConf: Option[Configuration] = None

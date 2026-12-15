@@ -22,8 +22,8 @@ import com.nvidia.spark.rapids.SparkRapidsBuildInfoEvent
 import com.nvidia.spark.rapids.tool.ToolTextFileWriter
 import com.nvidia.spark.rapids.tool.views._
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.profiling.ApplicationInfo
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 case class StageMetrics(numTasks: Int, duration: String)
 
@@ -31,7 +31,7 @@ case class StageMetrics(numTasks: Int, duration: String)
  * CollectInformation mainly gets information based on this event log:
  * Such as executors, parameters, etc.
  */
-class CollectInformation(apps: Seq[ApplicationInfo]) extends Logging {
+class CollectInformation(apps: Seq[ApplicationInfo]) extends ToolsLogging {
 
   def getAppInfo: Seq[AppInfoProfileResults] = {
     ProfInformationView.getRawView(apps)
@@ -123,7 +123,7 @@ class CollectInformation(apps: Seq[ApplicationInfo]) extends Logging {
   }
 }
 
-object CollectInformation extends Logging {
+object CollectInformation extends ToolsLogging {
 
   def generateSQLAccums(apps: Seq[ApplicationInfo]): Seq[SQLAccumProfileResults] = {
     apps.flatMap { app =>

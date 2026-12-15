@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,7 +18,7 @@ package com.nvidia.spark.rapids.tool.plugins
 
 import scala.util.Try
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Abstract base class for application property plugins.
@@ -86,7 +86,7 @@ case class AppPropPlugConfig(
  * Companion object for BaseAppPropPlug.
  * Contains constants for known plugin IDs.
  */
-object BaseAppPropPlug extends Logging {
+object BaseAppPropPlug extends ToolsLogging {
   // Define known plugin IDs as constants
   val AURON_PLUG_ID: String = "auron"
   val DELTA_OSS_PLUG_ID: String = "delta-oss"

@@ -22,10 +22,10 @@ import com.nvidia.spark.rapids.tool.planparser.db.{DatabricksParseHelper, DBVers
 import com.nvidia.spark.rapids.tool.profiling.AppInfoPropertyGetter
 import com.nvidia.spark.rapids.tool.tuning.{SparkMaster, TargetClusterProps, TuningEntryTrait, WorkerInfo}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.network.util.ByteUnit
 import org.apache.spark.sql.rapids.tool.{MatchingInstanceTypeNotFoundException, RecommendedClusterInfo, SourceClusterInfo}
 import org.apache.spark.sql.rapids.tool.util.{SparkRuntime, StringUtils}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  *  Utility object containing constants for various platform names.
@@ -275,7 +275,7 @@ object PlatformInstanceTypes {
  * @param targetCluster Target cluster information (e.g. instance type, GPU type)
  */
 abstract class Platform(var gpuDevice: Option[GpuDevice],
-    val targetCluster: Option[TargetClusterProps]) extends Logging {
+    val targetCluster: Option[TargetClusterProps]) extends ToolsLogging {
   def platformName: String
 
   /** Returns supplied target cluster worker details, ignoring an empty worker section. */
@@ -963,7 +963,7 @@ abstract class DatabricksPlatform(gpuDevice: Option[GpuDevice],
 class DatabricksAwsPlatform(gpuDevice: Option[GpuDevice],
     targetCluster: Option[TargetClusterProps])
   extends DatabricksPlatform(gpuDevice, targetCluster)
-  with Logging {
+  with ToolsLogging {
   override def platformName: String = PlatformNames.DATABRICKS_AWS
 
   override def getInstanceMapByName: Map[NodeInstanceMapKey, InstanceInfo] = {
@@ -1184,7 +1184,7 @@ object Platform {
  * This factory supports various platforms and provides methods for creating
  * corresponding platform instances.
  */
-object PlatformFactory extends Logging {
+object PlatformFactory extends ToolsLogging {
   /**
    * Extracts platform and GPU names from the provided platform key.
    * Assumption: If the last part contains a number, we assume it is GPU name

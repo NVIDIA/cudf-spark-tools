@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,9 +20,9 @@ import com.nvidia.spark.rapids.tool.profiling.AppStatusResult
 import com.nvidia.spark.rapids.tool.qualification.AppSubscriber
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
-trait RuntimeReporter extends Logging {
+trait RuntimeReporter extends ToolsLogging {
   val outputDir: String
   def generateRuntimeReport(hadoopConf: Option[Configuration] = None): Unit = {
     RuntimeUtil.generateReport(outputDir, hadoopConf)

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2021-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,12 +30,12 @@ import com.nvidia.spark.rapids.tool.qualification.QualificationArgs
 import org.apache.hadoop.conf.Configuration
 import org.rogach.scallop.{ScallopConf, ScallopOption}
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 class AppFilterImpl(
     hadoopConf: Configuration,
     timeout: Option[Long],
-    nThreads: Int) extends Logging {
+    nThreads: Int) extends ToolsLogging {
 
   private val appsForFiltering = new ConcurrentLinkedQueue[AppFilterReturnParameters]()
   // default is 24 hours

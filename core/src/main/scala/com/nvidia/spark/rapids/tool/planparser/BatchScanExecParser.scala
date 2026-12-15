@@ -22,10 +22,10 @@ import com.nvidia.spark.rapids.tool.planparser.iceberg.IcebergHelper
 import com.nvidia.spark.rapids.tool.planparser.ops.OpTypes
 import com.nvidia.spark.rapids.tool.qualification.PluginTypeChecker
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.AppBase
 import org.apache.spark.sql.rapids.tool.plangraph.SparkPlanGraphNode
 import org.apache.spark.sql.rapids.tool.util.{CacheablePropsHandler, StringUtils}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 /**
@@ -383,7 +383,7 @@ class BatchScanExecParser(
     sqlID = sqlID,
     execName = Some("BatchScanExec"),
     app = app
-) with Logging with BatchScanMetaExtractorTrait {
+) with ToolsLogging with BatchScanMetaExtractorTrait {
   /**
    * The actual execution name used for pattern matching.
    * This is used to extract the scan token from the node name.
@@ -535,7 +535,7 @@ case class BatchScanFromTableExecParser(
     checker = checker,
     sqlID = sqlID,
     app = app
-) with Logging with BatchScanMetaExtractorFromTableTrait {
+) with ToolsLogging with BatchScanMetaExtractorFromTableTrait {
 
 }
 

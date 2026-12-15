@@ -17,7 +17,7 @@ package com.nvidia.spark.rapids.tool.planparser
 
 import java.util.regex.Pattern
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Utility for extracting information from Spark's physicalPlanDescription string.
@@ -52,7 +52,7 @@ import org.apache.spark.internal.Logging
  *   Input [36]: [_c0#478, ...]
  * }}}
  */
-object PhysicalPlanDescHelper extends Logging {
+object PhysicalPlanDescHelper extends ToolsLogging {
 
   /**
    * Extracts the Arguments value for a node matched by name.

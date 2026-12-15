@@ -46,13 +46,9 @@ jobs:
             spark-version: '357'
             scala: '2.12'
             profile_flag: ''
-          # Scala 2.13 builds (Spark 3.5.x only)
-          - java-version: 11
-            spark-version: '357'
-            scala: '2.13'
-            profile_flag: '-Pscala213'
+          # Scala 2.13 build. Spark 4 requires Java 17.
           - java-version: 17
-            spark-version: '357'
+            spark-version: '400'
             scala: '2.13'
             profile_flag: '-Pscala213'
     steps:

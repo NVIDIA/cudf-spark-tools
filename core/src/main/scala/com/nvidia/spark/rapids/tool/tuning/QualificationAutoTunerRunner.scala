@@ -25,8 +25,8 @@ import com.nvidia.spark.rapids.tool.tuning.config.TuningConfiguration
 import com.nvidia.spark.rapids.tool.views.qualification.QualReportGenConfProvider
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.qualification.{QualificationAppInfo, QualificationSummaryInfo}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * A wrapper class to run the AutoTuner for Qualification Tool.
@@ -83,7 +83,7 @@ class QualificationAutoTunerRunner(val appInfoProvider: QualAppSummaryInfoProvid
   }
 }
 
-object QualificationAutoTunerRunner extends Logging {
+object QualificationAutoTunerRunner extends ToolsLogging {
 
   // When enabled, the profiler recommendations should only include updated settings.
   val filterByUpdatedPropsEnabled: Boolean = false

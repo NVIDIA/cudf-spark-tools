@@ -22,14 +22,14 @@ import com.nvidia.spark.rapids.tool.profiling.{
   Profiler, ProfileResult, SQLAccumProfileResults}
 import org.apache.hadoop.conf.Configuration
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.qualification.QualificationAppInfo
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * This object generates the raw metrics view for the qualification tool. It is used to generate
  * the CSV files without applying any heuristics or estimation.
  */
-object QualRawReportGenerator extends Logging {
+object QualRawReportGenerator extends ToolsLogging {
 
   private def constructLabelsMaps(
       aggRawResult: AggRawMetricsResult): Map[String, Seq[ProfileResult]] = {

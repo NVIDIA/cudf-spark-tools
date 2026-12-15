@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2022-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 import scala.collection.mutable
 
-import org.apache.spark.internal.Logging
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * ConsoleProgressBar shows the progress of the tool (Qualification/Profiler) in the console.
@@ -46,7 +46,7 @@ import org.apache.spark.internal.Logging
  *                        flag is enabled would cause the PB to be overridden.
  */
 class ConsoleProgressBar(
-    prefix: String, totalCount: Long, inlinePBEnabled: Boolean = false) extends Logging {
+    prefix: String, totalCount: Long, inlinePBEnabled: Boolean = false) extends ToolsLogging {
   import ConsoleProgressBar._
   private val successCounter = new AtomicLong(0)
   private val failureCounter = new AtomicLong(0)

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, NVIDIA CORPORATION.
+ * Copyright (c) 2025-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,12 +20,12 @@ import com.nvidia.spark.rapids.tool.planparser.ReadMetaData
 import com.nvidia.spark.rapids.tool.planparser.ReadParser
 import com.nvidia.spark.rapids.tool.plugins.PropConditionOnSparkExtTrait
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.plangraph.SparkPlanGraphNode
 import org.apache.spark.sql.rapids.tool.util.{EventUtils, StringUtils}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 // A wrapper class to map between
-case class HiveScanSerdeClasses(className: String, format: String) extends Logging {
+case class HiveScanSerdeClasses(className: String, format: String) extends ToolsLogging {
   def parseReadNode(node: SparkPlanGraphNode): ReadMetaData = {
     logDebug(s"Parsing node as ScanHiveTable: ${node.desc}")
     // Schema, pushedFilters empty for now as we cannot extract them yet from eventlogs
@@ -40,7 +40,7 @@ case class HiveScanSerdeClasses(className: String, format: String) extends Loggi
 }
 
 // Utilities used to handle Hive Ops.
-object HiveParseHelper extends PropConditionOnSparkExtTrait with Logging {
+object HiveParseHelper extends PropConditionOnSparkExtTrait with ToolsLogging {
   private val SCAN_HIVE_LABEL = "scan hive"
   val SCAN_HIVE_EXEC_NAME = "HiveTableScanExec"
   val INSERT_INTO_HIVE_LABEL = "InsertIntoHiveTable"

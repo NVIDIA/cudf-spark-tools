@@ -21,10 +21,10 @@ import com.nvidia.spark.rapids.tool.planparser.hive.HiveParseHelper
 import com.nvidia.spark.rapids.tool.planparser.ops.OpTypes
 import com.nvidia.spark.rapids.tool.qualification.PluginTypeChecker
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.{AppBase, RDDCheckHelper}
 import org.apache.spark.sql.rapids.tool.plangraph.SparkPlanGraphNode
 import org.apache.spark.sql.rapids.tool.util.CacheablePropsHandler
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 
 case class FileSourceScanExecParser(
@@ -37,7 +37,7 @@ case class FileSourceScanExecParser(
     checker = checker,
     sqlID = sqlID,
     app = app
-) with Logging {
+) with ToolsLogging {
   // The node name for Scans is Scan <format> so here we hardcode
   override lazy val fullExecName: String = if (isHiveScan) {
     HiveParseHelper.SCAN_HIVE_EXEC_NAME

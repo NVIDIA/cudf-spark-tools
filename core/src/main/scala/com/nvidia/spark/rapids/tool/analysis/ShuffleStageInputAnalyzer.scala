@@ -21,10 +21,10 @@ import scala.util.Try
 
 import com.nvidia.spark.rapids.tool.profiling.{ShuffleInputProvenance, ShuffleStageInputAnalysis, ShuffleStageInputIncompleteReason, ShuffleStageInputRecord}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.sql.rapids.tool.AppBase
 import org.apache.spark.sql.rapids.tool.plangraph.{SparkPlanGraphNode, ToolsPlanGraph}
 import org.apache.spark.sql.rapids.tool.store.{StageModel, TaskModel}
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Builds the raw consumer-stage shuffle input inventory used by the downward shuffle-partition
@@ -42,7 +42,7 @@ import org.apache.spark.sql.rapids.tool.store.{StageModel, TaskModel}
  * completed successful attempt marks the whole application incomplete rather than silently
  * dropping the affected stage.
  */
-class ShuffleStageInputAnalyzer(app: AppBase) extends Logging {
+class ShuffleStageInputAnalyzer(app: AppBase) extends ToolsLogging {
 
   import ShuffleStageInputAnalyzer._
 

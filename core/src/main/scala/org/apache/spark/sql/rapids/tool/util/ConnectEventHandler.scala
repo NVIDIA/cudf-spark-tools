@@ -21,9 +21,9 @@ import scala.util.control.NonFatal
 
 import com.nvidia.spark.rapids.tool.profiling.{ConnectOperationInfo, ConnectSessionInfo}
 
-import org.apache.spark.internal.Logging
 import org.apache.spark.scheduler.SparkListenerEvent
 import org.apache.spark.sql.rapids.tool.AppBase
+import org.apache.spark.sql.rapids.tool.util.stubs.ToolsLogging
 
 /**
  * Reflective handler for Spark Connect listener events (Spark 3.5+).
@@ -35,7 +35,7 @@ import org.apache.spark.sql.rapids.tool.AppBase
  * in [[com.nvidia.spark.rapids.tool.profiling.ConnectSessionInfo]] and
  * [[com.nvidia.spark.rapids.tool.profiling.ConnectOperationInfo]].
  */
-object ConnectEventHandler extends Logging {
+object ConnectEventHandler extends ToolsLogging {
 
   private val CONNECT_EVENT_PREFIX =
     "org.apache.spark.sql.connect.service.SparkListenerConnect"

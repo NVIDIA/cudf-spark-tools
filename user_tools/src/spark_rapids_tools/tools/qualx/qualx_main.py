@@ -344,6 +344,13 @@ def _compute_summary(results: pd.DataFrame) -> pd.DataFrame:
 
 def _validate_feature_level(df: pd.DataFrame, level: str) -> None:
     """Validate that feature/prediction rows match the configured aggregation level."""
+    if 'runType' in df.columns:
+        # sqlID == -1 can mean either an app-level aggregate row or an unmatched GPU SQL row.
+        # Check the sqlID only for the CPU rows that are fed to the model.
+        # TODO: we should have an explicit 'level' column decoupled from sqlID.
+        cpu_rows = df.loc[df['runType'] == 'CPU']
+        if not cpu_rows.empty:
+            df = cpu_rows
     if level == 'app':
         if df['appId'].duplicated().any():
             raise ValueError('App-level prediction needs one feature row per app')

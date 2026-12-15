@@ -697,13 +697,60 @@ class TestMain(SparkRapidsToolsUT):
         single_sql_row = pd.DataFrame({'appId': ['id1'], 'sqlID': [0]})
         duplicate_app_rows = pd.DataFrame({'appId': ['id1', 'id1'], 'sqlID': [-1, -1]})
         app_row = pd.DataFrame({'appId': ['id1'], 'sqlID': [-1]})
+        sql_cpu_with_unmatched_gpu = pd.DataFrame({
+            'appId': ['cpu1', 'gpu1'],
+            'sqlID': [1, -1],
+            'runType': ['CPU', 'GPU'],
+        })
+        unmatched_gpu_only = pd.DataFrame({'appId': ['gpu1'], 'sqlID': [-1], 'runType': ['GPU']})
         try:
             with pytest.raises(ValueError, match='sqlID == -1'):
                 predict_features(single_sql_row, platform='onprem', config=app_config)
+            with pytest.raises(ValueError, match='sqlID == -1'):
+                predict_features(sql_cpu_with_unmatched_gpu, platform='onprem', config=app_config)
             with pytest.raises(ValueError, match='one feature row per app'):
                 predict_features(duplicate_app_rows, platform='onprem', config=app_config)
             with pytest.raises(ValueError, match='sqlID >= 0'):
                 predict_features(app_row, platform='onprem', config=sql_config)
+            with pytest.raises(ValueError, match='sqlID >= 0'):
+                predict_features(unmatched_gpu_only, platform='onprem', config=sql_config)
+        finally:
+            get_config(reload=True)  # reload config
+
+    def test_predict_features_sql_level_allows_unmatched_gpu_rows(self, monkeypatch, tmp_path):
+        """Test that SQL-level predict_features allows unmatched GPU rows (sqlID == -1) from alignment"""
+        sql_config = write_config(tmp_path / 'qualx-sql.yaml', 'aggregation: sql\n')
+        raw_preds = np.array([2.0])
+        dummy_model = MagicMock(feature_names=['numTasks_sum'])
+        dummy_model.predict.return_value = np.log(raw_preds) if LOG_LABEL else raw_preds
+        monkeypatch.setattr(f'{QUALX_MAIN}._get_model', lambda *_args, **_kwargs: dummy_model)
+        monkeypatch.setattr(f'{QUALX_MAIN}._get_calib_params', lambda *_args, **_kwargs: None)
+
+        raw_features = pd.DataFrame({
+            'appName': ['app1', 'app1', 'app1'],
+            'appId': ['cpu1', 'gpu1', 'gpu1'],
+            'appDuration': [1000, 500, 500],
+            'sqlID': [1, 1, -1],
+            'scaleFactor': [1, 1, 1],
+            'Duration': [1000.0, 400.0, 100.0],
+            'fraction_supported': [1.0, 1.0, 1.0],
+            'description': ['cpu1', 'cpu1', 'gpu_do_not_match'],
+            'runType': ['CPU', 'GPU', 'GPU'],
+            'sparkRuntime': ['SPARK', 'SPARK_RAPIDS', 'SPARK_RAPIDS'],
+            'numTasks_sum': [10.0, 10.0, 5.0],
+        })
+
+        try:
+            get_config(sql_config)
+            raw_features = impute(raw_features, expected_raw_features())
+            predictions, summary = predict_features(raw_features, platform='onprem', config=sql_config)
+            assert predictions['appId'].tolist() == ['cpu1']
+            assert predictions['sqlID'].tolist() == [1]
+            assert predictions['speedup_pred'].tolist() == pytest.approx([2.0])
+            assert predictions['y'].tolist() == pytest.approx([2.5])
+            assert summary['appId'].tolist() == ['cpu1']
+            assert summary['speedup'].tolist() == pytest.approx([2.0])
+            assert summary['appDuration_pred'].tolist() == [500]
         finally:
             get_config(reload=True)  # reload config
 

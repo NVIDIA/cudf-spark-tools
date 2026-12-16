@@ -599,15 +599,27 @@ class TestMain(SparkRapidsToolsUT):
             predict('onprem', 'qual_output', prediction.output_info, **args)
 
     def test_predict_exports_app_features_when_sql_features_empty(self, prediction, tmp_path):
-        """Test that with feature_levels: [sql, app], empty SQL features still writes raw_features_app.parquet."""
-        config_path = write_config(tmp_path / 'qualx-conf.yaml', 'feature_levels: [sql, app]\n')
+        """Empty SQL features still write raw_features_app.parquet and default unpredicted per_app.csv rows."""
+        config_path = write_config(
+            tmp_path / 'qualx-conf.yaml', 'feature_levels: [sql, app]\nmodel_id: emr/yarn_cost/3\n')
         prediction.raw_features['sql'] = pd.DataFrame()
 
-        with pytest.raises(ValueError, match='empty dataset'):
-            predict('onprem', 'qual_output', prediction.output_info, config=config_path, qual_handlers=['qual'])
+        per_app = predict(
+            'onprem', 'qual_output', prediction.output_info, config=config_path, qual_handlers=['qual'])
 
         assert prediction.calls == [('stage', 'sql'), ('stage', 'app')]
+        assert per_app['appId'].tolist() == ['id1', 'id2', 'id3']
+        assert per_app['wasPredicted'].tolist() == [False, False, False]
+        assert per_app['speedup'].tolist() == [1.0, 1.0, 1.0]
+        assert per_app['speedup_raw'].tolist() == [1.0, 1.0, 1.0]
+        assert per_app['appDuration_pred'].tolist() == [1000, 3000, 500]
+        assert per_app['modelId'].tolist() == ['emr/yarn_cost/3'] * 3
+        assert not os.path.exists(prediction.output_info['perSql']['path'])
         assert not os.path.exists(prediction.output_info['rawFeatures']['path'])
+        written_per_app = pd.read_csv(prediction.output_info['perApp']['path'], index_col=0)
+        assert written_per_app['appId'].tolist() == ['id1', 'id2', 'id3']
+        assert written_per_app['wasPredicted'].tolist() == [False, False, False]
+        assert written_per_app['modelId'].tolist() == ['emr/yarn_cost/3'] * 3
         written = pd.read_parquet(prediction.output_info['rawFeaturesApp']['path'])
         pd.testing.assert_frame_equal(written, prediction.raw_features['app'])
 
@@ -627,7 +639,7 @@ class TestMain(SparkRapidsToolsUT):
             get_config(reload=True)  # reload config
 
     def test_featurize_all_rows_filtered(self, monkeypatch):
-        """Test that featurize returns an empty DataFrame when filtering removes all rows, while predict still raises"""
+        """When filtering removes all rows, featurize is empty and predict returns unpredicted default rows."""
         qual_tool_output = pd.DataFrame({'App ID': ['id1'], 'App Name': ['app1'], 'App Duration': [100]})
         monkeypatch.setattr(f'{QUALX_MAIN}._load_qual_data', lambda _handlers: (None, qual_tool_output, ['metrics']))
         monkeypatch.setattr(f'{QUALX_MAIN}.load_profiles', lambda **_kwargs: pd.DataFrame())
@@ -637,8 +649,12 @@ class TestMain(SparkRapidsToolsUT):
             predictions, summary = predict_features(empty_features, platform='onprem')
             assert isinstance(predictions, pd.DataFrame) and predictions.empty
             assert isinstance(summary, pd.DataFrame) and summary.empty
-            with pytest.raises(ValueError, match='empty dataset'):
-                predict('onprem', 'qual_output', {}, qual_handlers=['qual'])
+            per_app = predict('onprem', 'qual_output', {}, qual_handlers=['qual'])
+            assert per_app['appId'].tolist() == ['id1']
+            assert per_app['wasPredicted'].tolist() == [False]
+            assert per_app['speedup'].tolist() == [1.0]
+            assert per_app['speedup_raw'].tolist() == [1.0]
+            assert 'modelId' not in per_app
         finally:
             get_config(reload=True)  # reload config
 

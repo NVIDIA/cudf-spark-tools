@@ -835,11 +835,22 @@ def predict(
                 logger.error('Failed to extract %s-level raw features: %s', other_level, e)
 
     if profile_df.empty:
-        # still write any non-empty raw features at other requested levels (e.g. app-level when SQL stages were
-        # all filtered out) before aborting prediction
+        # No rows to predict at `level` (e.g. every SQL stage was filtered out). Still write any raw features
+        # extracted at other requested levels and write per_app.csv with unpredicted default rows so callers see
+        # the same per-app output shape as an unpredicted app in a mixed batch.
+        logger.warning(
+            'Data preprocessing resulted in an empty dataset for %s. Speedup predictions will default to 1.0.',
+            dataset_name,
+        )
+        per_app_summary = _default_per_app_summary(default_preds_df, cfg.model_id)
         if output_info:
             _write_raw_features(raw_features, output_info)
-        raise ValueError('Data preprocessing resulted in an empty dataset. Speedup predictions will default to 1.0.')
+            if not per_app_summary.empty:
+                write_csv_reports(None, per_app_summary, output_info)
+        if INTERMEDIATE_DATA_ENABLED and not per_app_summary.empty:
+            print_summary(per_app_summary)
+            print_speedup_summary(per_app_summary)
+        return per_app_summary
 
     filter_str = (
         f'with {qual_tool_filter} filtering'
@@ -975,6 +986,18 @@ def predict_features(
     # per_app is always one row per app, either after SQL rollups or matching predictions
     # if the prediction is already at the app-level.
     return predictions, _summarize(predictions, cfg.aggregation)
+
+
+def _default_per_app_summary(default_preds_df: pd.DataFrame, model_id: Optional[str]) -> pd.DataFrame:
+    """Build per-app summary rows for apps that could not be predicted."""
+    if default_preds_df.empty:
+        return pd.DataFrame()
+    per_app_summary = default_preds_df.copy()
+    per_app_summary['wasPredicted'] = False
+    per_app_summary['speedup_raw'] = per_app_summary['speedup']
+    if model_id is not None:
+        per_app_summary['modelId'] = model_id
+    return per_app_summary
 
 
 def _write_raw_features(raw_features: Dict[str, pd.DataFrame], output_info: dict) -> None:

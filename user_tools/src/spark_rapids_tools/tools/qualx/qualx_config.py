@@ -108,6 +108,23 @@ class QualxConfig(BaseConfig):
             'args': {'c0': 1.96, 'c1': 1.0, 'c2': -4.94, 'floor': 0.5},
         }])
 
+    aggregation: Literal['sql', 'app'] = Field(
+        default='sql',
+        description=(
+            'Aggregation level of the rows that the model predicts from. sql predicts each SQL and rolls the '
+            'SQLs up to their app. app predicts from one row per app, and the prediction is the app speedup. '
+            'qual_tool_filter applies to the rows per SQL only. This argument does not apply to training.'
+        ),
+        examples=['sql', 'app'])
+
+    feature_levels: Optional[List[Literal['sql', 'app']]] = Field(
+        default=None,
+        description=(
+            'OPTIONAL: Levels of raw features to write beside the predictions, in addition to the level of '
+            'the aggregation. Each level is extracted from the profiler output separately.'
+        ),
+        examples=[['sql', 'app']])
+
     model_id: Optional[str] = Field(
         default=None,
         description=(

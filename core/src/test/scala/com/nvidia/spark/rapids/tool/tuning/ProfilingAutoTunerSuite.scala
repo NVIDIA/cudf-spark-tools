@@ -2343,8 +2343,7 @@ class ProfilingAutoTunerSuite extends ProfilingAutoTunerSuiteBase {
     "4.1.2" -> "412",
     "4.1.3" -> "413",
     "4.1.4" -> "414",
-    "4.2.0" -> "420",
-    "4.2.1" -> "421"
+    "4.2.0" -> "420"
   ).foreach { case (sparkVersion, smVersion) =>
     test(s"test shuffle manager version for spark release $sparkVersion") {
       val platform = PlatformFactory.createInstance()
@@ -2360,8 +2359,9 @@ class ProfilingAutoTunerSuite extends ProfilingAutoTunerSuiteBase {
   }
 
   // 3.5.10 has no shim and must not inherit 3.5.1. Spark 4.1.0 has no
-  // spark410 class (the plugin ships spark410db183 only).
-  Seq("3.5.10", "4.1.0").foreach { sparkVersion =>
+  // spark410 class (the plugin ships spark410db183 only), and the published
+  // 26.10.1 jar has no class for Spark 4.2.1.
+  Seq("3.5.10", "4.1.0", "4.2.1").foreach { sparkVersion =>
     test(s"test shuffle manager version for unsupported spark version $sparkVersion") {
       val platform = PlatformFactory.createInstance()
       val found = platform.getShuffleManagerVersion(sparkVersion)

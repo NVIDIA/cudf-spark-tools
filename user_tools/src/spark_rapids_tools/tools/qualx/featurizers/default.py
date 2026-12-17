@@ -218,7 +218,9 @@ def _reduce_to_app(sql_totals: pd.DataFrame, app_cols: List[str]) -> pd.DataFram
     for col in sql_totals.columns:
         suffix = col.rsplit('_', 1)[-1]
         if col in ('appId', 'appName', 'sqlID', 'description', 'duration_mean'):
-            # the keys, the columns that describe one SQL, and the mean that is derived again from the totals
+            # the keys, the columns that describe one SQL, and duration_mean.
+            # duration_mean is re-derived from duration_sum / numTasks_sum in _derive_features because
+            # means cannot be averaged across SQLs.
             continue
         if suffix in ('sum', 'min', 'max'):
             reducers[col] = suffix
@@ -480,11 +482,14 @@ def extract_raw_features(
         .reset_index()
     )
 
-    # identify reduce ops using suffix of column names
+    # Identify reduce ops from column suffixes.
+    # Only associative reductions ('sum', 'min', 'max') compose cleanly across jobs/stages and SQLs.
+    # Means (e.g. duration_mean) cannot be averaged across groups with unequal task counts, so they
+    # are excluded here and derived from their totals (sum / numTasks_sum) in _derive_features.
     job_stage_reduce_cols = {
         cc: cc.split('_')[-1]
         for cc in job_stage_agg_tbl.columns
-        if cc.split('_')[-1] in ['sum', 'min', 'max', 'mean']
+        if cc.split('_')[-1] in ['sum', 'min', 'max']
     }
 
     if node_level_supp is not None and (qualtool_filter == 'stage'):

@@ -616,6 +616,23 @@ class TestDefaultFeaturizer(SparkRapidsToolsUT):
             with pytest.raises(ValueError, match=f'No app-level reducer for the column {col}'):
                 default._reduce_to_app(sql_totals.assign(**{col: 1.0}), app_cols)  # pylint: disable=protected-access
 
+    def test_unknown_mean_column_ignored_at_both_levels(self, featurize):
+        """An extra *_mean column from the profiler is ignored at both SQL and app levels instead of
+        being averaged across unequal groups or raising in _reduce_to_app."""
+        apps = make_apps()
+        with_extra_mean = {
+            app_id: {
+                **tables,
+                'job_stage_agg_tbl': tables['job_stage_agg_tbl'].assign(peakExecutionMemory_mean=123.0),
+            }
+            for app_id, tables in apps.items()
+        }
+        for level in ['sql', 'app']:
+            expected = featurize(apps, level=level)
+            actual = featurize(with_extra_mean, level=level)
+            assert 'peakExecutionMemory_mean' not in actual.columns
+            pd.testing.assert_frame_equal(actual, expected)
+
     def test_invalid_level(self, featurize):
         apps = make_apps()
         for level in ['stage', 'job', 'App']:
@@ -640,6 +657,27 @@ class TestDefaultFeaturizerDataSource(SparkRapidsToolsUT):
         report_columns = {col.name for col in table.columns}
         required = (set(DS_KEY_COLS) - {'appId'}) | set(DS_METRIC_COLS)
         assert required <= report_columns, f'missing from core report: {required - report_columns}'
+
+    def test_reduce_to_app_handles_core_job_stage_columns(self, tmp_path):
+        """Verify app-level extraction handles every column defined in the core job/stage task metrics reports."""
+        report_tables = ReportLoader().report_defs['coreRawMetrics'].get_table_defs()
+        job_cols = [col.name for col in report_tables['coreRawJobLevelAggregatedTaskMetricsCSV'].columns]
+        stage_cols = [col.name for col in report_tables['coreRawStageLevelAggregatedTaskMetricsCSV'].columns]
+
+        def use_core_report_columns(tables):
+            for table_name, cols in (
+                ('job_level_aggregated_task_metrics', job_cols),
+                ('stage_level_aggregated_task_metrics', stage_cols),
+            ):
+                tbl = tables[table_name]
+                for col in cols:
+                    if col not in tbl.columns:
+                        tbl[col] = 10
+                tables[table_name] = tbl[cols]
+
+        features = _extract(tmp_path, {'app-1': 'scans'}, level='app', edit=use_core_report_columns)
+        assert list(features['appId']) == ['app-1']
+        assert list(features['sqlID']) == [-1]
 
     @pytest.mark.parametrize('qualtool_filter', [None, 'stage'])
     @pytest.mark.parametrize('level', ['sql', 'app'])

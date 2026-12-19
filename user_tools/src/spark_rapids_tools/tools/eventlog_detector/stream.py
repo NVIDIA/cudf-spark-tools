@@ -89,14 +89,18 @@ def open_event_log_stream(path: CspPath) -> Iterator[Iterator[str]]:
         def line_iter() -> Iterator[str]:
             # One event per line; strip the trailing newline and leave
             # empty lines for the caller to skip.
-            for raw in text:
+            it = iter(text)
+            while True:
+                try:
+                    raw = next(it)
+                except StopIteration:
+                    return
+                except OSError as exc:
+                    raise EventLogReadError(
+                        f"Error reading event log {path}: {exc}"
+                    ) from exc
                 yield raw.rstrip("\r\n")
 
-        try:
-            yield line_iter()
-        except OSError as exc:
-            # Only reclassify real I/O failures; let caller-side logic
-            # errors bubble up untouched.
-            raise EventLogReadError(f"Error reading event log {path}: {exc}") from exc
+        yield line_iter()
     finally:
         close_stack.close()

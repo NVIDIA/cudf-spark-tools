@@ -364,6 +364,8 @@ local:
           name: 'feature_importance.csv'
         rawFeatures:
           name: 'raw_features.parquet'
+        rawFeaturesApp:
+          name: 'raw_features_app.parquet'
       updateResult:
         subsetColumns:
           - 'appId'

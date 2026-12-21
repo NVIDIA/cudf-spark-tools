@@ -1614,7 +1614,7 @@ abstract class AutoTuner(
       totalMemForExecutors * executorAvailableMemFraction
     }.toLong
     // Calculate off-heap memory size using new hybrid scan detection logic
-    val sparkOffHeapMemMB: Long = if (offHeapExcluded) {
+    val sparkOffHeapMemMB: Long = if (offHeapExcluded || offHeapDisabled) {
       0L
     } else {
       baselineMemorySettings.sparkOffHeapMem.getOrElse(
@@ -2071,6 +2071,9 @@ abstract class AutoTuner(
         val availableMemPerExecExpr = () => availableMemPerExec
         val executorHeapInMB = calcInitialExecutorHeapInMB(availableMemPerExecExpr, execCores)
         val executorHeapExpr = () => executorHeapInMB
+        if (offHeapDisabled && !platform.isPlatformCSP && isHybridScanEnabled()) {
+          appendComment(hybridScanOffHeapDisabledComment)
+        }
         calcOverallMemory(executorHeapExpr, execCores, availableMemPerExecExpr) match {
           case Right((recomMemorySettings: MemorySettings, rebalanceComment)) =>
             // Sufficient memory available, proceed with recommendations
@@ -3180,8 +3183,16 @@ abstract class AutoTuner(
   private lazy val offHeapExcluded: Boolean =
     autoTunerHelper != ProfilingAutoTunerHelper &&
       AutoTuner.OFF_HEAP_PROPERTIES.exists(platform.isPropertyExcluded) &&
-      !getBaselineSparkProperty("spark.memory.offHeap.enabled")
-        .exists(_.trim.equalsIgnoreCase("false"))
+      !offHeapDisabled
+
+  /**
+   * True when spark.memory.offHeap.enabled is enforced or preserved as false. Spark then ignores
+   * spark.memory.offHeap.size, so sizing counts no off-heap memory. This includes the hybrid scan
+   * default, even though hybrid scan normally uses off-heap memory.
+   */
+  private lazy val offHeapDisabled: Boolean =
+    getBaselineSparkProperty("spark.memory.offHeap.enabled")
+      .exists(_.trim.equalsIgnoreCase("false"))
 
   private def isDroppedOffHeapProperty(key: String): Boolean =
     offHeapExcluded && AutoTuner.OFF_HEAP_PROPERTIES.contains(key)
@@ -3701,6 +3712,13 @@ trait AutoTunerStaticComments {
        |'spark.memory.offHeap.enabled' and 'spark.memory.offHeap.size' to
        |'sparkProperties.preserve' in the target cluster.
        |""".stripMargin.trim.replaceAll("\n", "\n  ")
+  }
+
+  def hybridScanOffHeapDisabledComment: String = {
+    """
+      |Hybrid scan normally uses off-heap memory, but 'spark.memory.offHeap.enabled' is false
+      |for the target cluster, so executor memory sizing assumed no off-heap memory.
+      |""".stripMargin.trim.replaceAll("\n", "\n  ")
   }
 
   def offHeapDroppedComment(key: String): String = {

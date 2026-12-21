@@ -1,4 +1,4 @@
-# Copyright (c) 2024-2025, NVIDIA CORPORATION.
+# Copyright (c) 2024-2026, NVIDIA CORPORATION.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -369,18 +369,19 @@ def predict(
         results_df[f'gpu_{label}'] = np.floor(results_df[f'gpu_{label}'])
 
     # adjust raw predictions with stage/sqlID filtering of unsupported ops
-    results_df[f'{label}_pred'] = results_df[label] * (
+    duration_factor = (
         1.0
         - results_df['fraction_supported']
         + (results_df['fraction_supported'] / results_df['y_pred'])
     )
+    results_df[f'{label}_pred'] = results_df[label] * duration_factor
     # compute fraction of duration in supported ops
     results_df[f'{label}_supported'] = (
         results_df[label] * results_df['fraction_supported']
     )
     # compute adjusted speedup (vs. raw speedup prediction: 'y_pred')
     # without qual data, this should be the same as the raw 'y_pred'
-    results_df['speedup_pred'] = results_df[label] / results_df[f'{label}_pred']
+    results_df['speedup_pred'] = 1.0 / duration_factor
     results_df = results_df.drop(columns=['fraction_supported'])
 
     return results_df

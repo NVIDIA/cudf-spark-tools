@@ -1,6 +1,22 @@
 
 <br/>
 
+## Release [v26.12.0](https://github.com/NVIDIA/cudf-spark-tools/tree/v26.12.0)
+Generated on 2026-12-22
+### QualX
+
+- Support app-level feature extraction and prediction ([#2243](https://github.com/NVIDIA/cudf-spark-tools/pull/2243))
+- Support model metadata, split featurization/prediction, app-level calibration ([#2235](https://github.com/NVIDIA/cudf-spark-tools/pull/2235))
+
+### Core
+
+- Exclude unsampled stages from the combined accumulator minimum ([#2170](https://github.com/NVIDIA/cudf-spark-tools/pull/2170))
+- Build the tools on Spark 4, and run one Scala 2.13 jar on Spark 3.5 and 4 ([#2248](https://github.com/NVIDIA/cudf-spark-tools/pull/2248))
+- fix(qualification): cap unsupported stage duration at stage task time ([#2216](https://github.com/NVIDIA/cudf-spark-tools/pull/2216))
+
+
+<br/>
+
 ## Release [v26.10.5](https://github.com/NVIDIA/cudf-spark-tools/tree/v26.10.5)
 Generated on 2026-12-08
 ### Build and CI/CD

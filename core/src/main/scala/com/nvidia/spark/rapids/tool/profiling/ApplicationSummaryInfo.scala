@@ -83,6 +83,8 @@ trait AppInfoJobStageAggMetricsVisitor {
 }
 
 trait AppInfoSQLTaskInputSizes {
+  private[tool] def scanInputs: FileScanInputMetrics.Inputs =
+    FileScanInputMetrics.Inputs(None, Seq.empty, Set.empty)
   def getMaxFileScanInput: Option[Double]
   def getMeanInput: Double
   def getMeanShuffleRead: Double
@@ -215,10 +217,11 @@ class SingleAppSummaryInfoProvider(
     FileScanInputMetrics.latestPlanGraph(appInfo, sqlId, version)
   }
 
-  override lazy val getMaxFileScanInput: Option[Double] = {
-    FileScanInputMetrics.maxInputBytes(
-      app.dsInfo, app.stageAggMetrics, planGraphForSqlVersion)
-  }
+  override private[tool] lazy val scanInputs: FileScanInputMetrics.Inputs =
+    FileScanInputMetrics.collect(app.dsInfo, app.stageAggMetrics,
+      planGraphForSqlVersion, appInfo)
+
+  override def getMaxFileScanInput: Option[Double] = scanInputs.fileMax
 
   override def getRapidsJars: Seq[String] = {
     app.rapidsJar.map(_.jar).seq

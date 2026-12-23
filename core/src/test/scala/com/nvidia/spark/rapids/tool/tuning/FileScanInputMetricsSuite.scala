@@ -22,11 +22,13 @@ import com.nvidia.spark.rapids.tool.{AppSummaryInfoBaseProvider, EventLogPathPro
   PlatformFactory, PlatformNames, ToolTestUtils}
 import com.nvidia.spark.rapids.tool.analysis.AggRawMetricsResult
 import com.nvidia.spark.rapids.tool.profiling.{ApplicationSummaryInfo, CollectInformation,
-  DataSourceProfileResult, ProfileArgs, PySparkMemoryEvidence, ShuffleInputProvenance,
-  ShuffleStageInputAnalysis, SingleAppSummaryInfoProvider, StageAggTaskMetricsProfileResult}
+  DataSourceProfileResult, DriverAccumCase, ProfileArgs, PySparkMemoryEvidence,
+  ShuffleInputProvenance, ShuffleStageInputAnalysis, SingleAppSummaryInfoProvider,
+  SQLExecutionInfoClass, StageAggTaskMetricsProfileResult}
 import com.nvidia.spark.rapids.tool.views.RawMetricProfilerView
 
-import org.apache.spark.sql.rapids.tool.AccumToStageRetriever
+import org.apache.spark.scheduler.SparkListenerEvent
+import org.apache.spark.sql.rapids.tool.{AccumToStageRetriever, AppBase}
 import org.apache.spark.sql.rapids.tool.plangraph.{SparkPlanGraph, SparkPlanGraphNode,
   SQLPlanMetric, ToolsPlanGraph}
 import org.apache.spark.sql.rapids.tool.profiling.ApplicationInfo
@@ -39,7 +41,8 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       id: Long,
       name: String,
       desc: String,
-      stageId: Int)
+      stageId: Int,
+      metricType: String = "sum")
 
   private def buildGraph(specs: Seq[GraphNodeSpec]): ToolsPlanGraph = {
     val accumIdToStage = specs.map(spec => (1000L + spec.id) -> spec.stageId).toMap
@@ -48,7 +51,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
         spec.id,
         spec.name,
         spec.desc,
-        Seq(SQLPlanMetric("number of output rows", 1000L + spec.id, "sum")))
+        Seq(SQLPlanMetric("number of output rows", 1000L + spec.id, spec.metricType)))
     }
     val retriever = new AccumToStageRetriever {
       override def getStageIDsFromAccumIds(accumIds: Seq[Long]): Set[Int] = {
@@ -193,10 +196,17 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       ShuffleStageInputAnalysis.empty(ShuffleInputProvenance.Measured)
   }
 
-  private def maxPartitionRecommendation(
+  private def maxInputBytes(
+      sources: Seq[DataSourceProfileResult],
+      stages: Seq[StageAggTaskMetricsProfileResult],
+      graph: (Long, Int) => Option[ToolsPlanGraph]): Option[Double] = {
+    FileScanInputMetrics.collect(sources, stages, graph, new TestApp).fileMax
+  }
+
+  private def tuner(
       provider: AppSummaryInfoBaseProvider,
       helper: AutoTunerHelper,
-      properties: Map[String, String]): Option[String] = {
+      properties: Map[String, String]): AutoTuner = {
     val platform = PlatformFactory.createInstance(PlatformNames.EMR)
     platform.configureClusterInfoFromEventLog(
       coresPerExecutor = 8,
@@ -205,9 +215,212 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       numExecutorNodes = 2,
       sparkProperties = properties,
       systemProperties = Map.empty)
-    helper.buildAutoTunerFromProps(provider, platform).getRecommendedProperties()._1
+    helper.buildAutoTunerFromProps(provider, platform)
+  }
+
+  private def maxPartitionRecommendation(
+      provider: AppSummaryInfoBaseProvider,
+      helper: AutoTunerHelper,
+      properties: Map[String, String]): Option[String] = {
+    tuner(provider, helper, properties).getRecommendedProperties()._1
       .find(_.name == "spark.sql.files.maxPartitionBytes")
       .map(_.getTuneValue())
+  }
+
+  private class TestApp extends AppBase(None, None) {
+    override def processEvent(event: SparkListenerEvent): Boolean = false
+  }
+
+  private val splitKey = "spark.sql.iceberg.read.split-size"
+  private val mpb = "spark.sql.files.maxPartitionBytes"
+  private val metricPrefix = "v2Custom_org.apache.iceberg.spark.source.metrics."
+  private val scan = FileScanInputMetrics.IcebergInput(64 * oneMiB, Some(256 * oneMiB), false)
+  private val tools = Seq(QualificationAutoTunerHelper, ProfilingAutoTunerHelper)
+
+  private def tune(
+      helper: AutoTunerHelper,
+      scans: Seq[FileScanInputMetrics.IcebergInput],
+      jars: Seq[String] = Seq("iceberg-1.12.0.jar"),
+      settings: Map[String, String] = Map.empty,
+      skip: Seq[String] = Seq.empty): (Map[String, String], Seq[String]) = {
+    val props = Map("spark.master" -> "yarn", "spark.executor.cores" -> "8",
+      "spark.executor.instances" -> "2", "spark.executor.memory" -> "16g", mpb -> "256m") ++
+      settings
+    val inputs = FileScanInputMetrics.Inputs(None, scans, Set(10L))
+    val paths = jars.map(jar => jar -> "System Classpath").toMap
+    val provider = if (helper == QualificationAutoTunerHelper) {
+      new TestQualProvider(Nil, Nil, None, props) {
+        override lazy val scanInputs = inputs
+        override def getClassPathEntries: Map[String, String] = paths
+      }
+    } else {
+      new TestProfilingProvider(Nil, Nil, None, props) {
+        override lazy val scanInputs = inputs
+        override def getClassPathEntries: Map[String, String] = paths
+      }
+    }
+    val auto = tuner(provider, helper, props)
+    val (entries, comments) = auto.getRecommendedProperties(Some(skip),
+      showOnlyUpdatedProps = helper == ProfilingAutoTunerHelper)
+    val values = entries.map(e => e.name -> e.getTuneValue()).toMap
+    assert(!values.contains(mpb))
+    val combined = auto.combineSparkProperties(entries).map(e => e.property -> e.value).toMap
+    settings.foreach {
+      case (k, v) if !values.contains(k) && !skip.contains(k) => assert(combined.get(k).contains(v))
+      case _ =>
+    }
+    (values, comments.map(_.comment).filter(_.contains(splitKey)))
+  }
+
+  test("Iceberg uses the final driver update for this SQL or its own session split") {
+    val app = new TestApp
+    val graph = buildGraph(Seq(GraphNodeSpec(10, "BatchScan", "", 10,
+      metricPrefix + "EffectiveSplitTargetSize")))
+    def read() = FileScanInputMetrics.collect(
+      Seq(dataSource(1, 1, 10).copy(format = "unknown")), Seq(stageMetric(10, scan.bytes)),
+      (_, _) => Some(graph), app).iceberg.head
+    assert(read().split.isEmpty)
+    val updates = mutable.ArrayBuffer(DriverAccumCase(1, 1010, 512), DriverAccumCase(1, 1010, 128),
+      DriverAccumCase(2, 1010, 32))
+    app.driverAccumMap.put(1010, updates)
+    assert(read().split.contains(128L) && read().metricOnly)
+    app.initialIcebergSplit = Some("256")
+    app.mergeModifiedConfigs(Map(splitKey -> "32"))
+    assert(read().split.isEmpty)
+    assert(FileScanInputMetrics.icebergInput(app, 1, None, 64).split.contains(256L))
+    app.sqlIdToInfo.put(1, new SQLExecutionInfoClass(1, None, "", "", 0, None, None,
+      hasDatasetOrRDD = false, modifiedConfigs = Map(splitKey -> "128")))
+    assert(read().split.contains(128L) && !read().metricOnly)
+    assert(FileScanInputMetrics.icebergInput(app, 1, None, 64).split.contains(128L))
+    updates += DriverAccumCase(1, 1010, 0)
+    assert(read().split.isEmpty)
+  }
+
+  test("A mixed job uses each reader's own task input") {
+    val app = new TestApp
+    app.initialIcebergSplit = Some("268435456")
+    val graph = buildGraph(Seq(GraphNodeSpec(10, "GpuBatchScan", "", 10),
+      GraphNodeSpec(11, "Scan parquet", "", 11)))
+    val result = FileScanInputMetrics.collect(
+      Seq(dataSource(1, 1, 10).copy(format = "gpuIceberg"), dataSource(1, 1, 11)),
+      Seq(stageMetric(10, scan.bytes), stageMetric(11, 32 * oneMiB)), (_, _) => Some(graph), app)
+    assert(result.iceberg == Seq(scan))
+    assert(result.fileMax.contains(32.0 * oneMiB))
+  }
+
+  test("Shared inputs stay out of MPB and an Iceberg OOM leaves file sizing alone") {
+    val graph = buildGraph(Seq(GraphNodeSpec(10, "BatchScan", "", 10, metricPrefix + "NumDeletes"),
+      GraphNodeSpec(11, "Scan parquet", "", 10), GraphNodeSpec(12, "Scan parquet", "", 12)))
+    val props = Map(mpb -> "256m", "spark.master" -> "yarn", "spark.executor.cores" -> "8",
+      "spark.executor.instances" -> "2", "spark.executor.memory" -> "16g")
+    val provider = new TestProfilingProvider(Seq(10L, 11L, 12L).map(dataSource(1, 1, _)),
+      Seq(stageMetric(10, 512 * oneMiB), stageMetric(12, 192 * oneMiB)), Some(graph), props) {
+      override def scanStagesWithGpuOom: Set[Long] = Set(10L)
+    }
+    assert(provider.scanInputs.iceberg.head.split.isEmpty)
+    assert(provider.getMaxFileScanInput.contains(192.0 * oneMiB))
+    assert(maxPartitionRecommendation(provider, ProfilingAutoTunerHelper, props).isEmpty)
+  }
+
+  test("Without a metric, require one supported version and explain each skip once") {
+    val jar = "org.apache.iceberg_iceberg-spark-runtime-3.5_2.12-"
+    tools.foreach { helper =>
+      def check(jars: String*) = tune(helper, Seq(scan, scan), jars)
+      Seq("1.9.2", "1.10.1", "1.11.0", "1.12.0-RC1", "1.12.0-SNAPSHOT").foreach { v =>
+        val (values, comments) = check(s"$jar$v.jar")
+        assert(!values.contains(splitKey) && comments.size == 1)
+        assert(comments.head.endsWith(
+          "The session split setting requires Iceberg 1.12.0 or later."))
+      }
+      Seq("1.12.0", "1.12.1", "1.13.0").foreach { v =>
+        val (values, comments) = check(s"/a/$jar$v.jar", s"/b/iceberg-$v.jar")
+        assert(values(splitKey) == "536870912" && comments.isEmpty)
+      }
+      Seq(check("shaded.jar"), check("iceberg-1.11.0.jar", "iceberg-1.12.0.jar")).foreach {
+        case (values, comments) => assert(!values.contains(splitKey) && comments.size == 1)
+      }
+      val unknown = scan.copy(split = None)
+      Seq(unknown, scan.copy(split = Some(1L))).foreach { other =>
+        val (values, comments) = tune(helper, Seq(scan, other), settings = Map(splitKey -> "12"))
+        assert(!values.contains(splitKey) && comments.size == 1)
+      }
+      val (values, comments) = tune(helper, Seq(unknown),
+        settings = Map(splitKey -> "12"), skip = Seq(splitKey))
+      assert(!values.contains(splitKey) && comments.isEmpty)
+    }
+  }
+
+  test("A custom build bypasses only the version check when every scan reports a positive target") {
+    val app = new TestApp
+    val old = Seq("iceberg-1.11.7.jar")
+    val warning = "This Iceberg build reports its split target, so the session split setting " +
+      "is assumed to work. Confirm it before relying on this value."
+    def read() = FileScanInputMetrics.icebergInput(app, 1, Some(10L), scan.bytes)
+    val missing = read()
+    val updates = mutable.ArrayBuffer(DriverAccumCase(1, 10, 128 * oneMiB))
+    app.driverAccumMap.put(10, updates)
+    val metricOnly = read()
+    app.initialIcebergSplit = Some((128 * oneMiB).toString)
+    val matched = read()
+    app.initialIcebergSplit = Some((256 * oneMiB).toString)
+    val conflict = read()
+    updates += DriverAccumCase(1, 10, 0)
+    val cleared = read()
+
+    tools.foreach { helper =>
+      Seq(old, Seq.empty[String]).foreach { jars =>
+        val (values, comments) = tune(helper, Seq(metricOnly), jars)
+        assert(values(splitKey) == "268435456")
+        assert(comments.count(_.contains("bypasses adaptive sizing")) == 1)
+        assert(comments.count(_.endsWith(warning)) == 1)
+        val (matchedValues, matchedComments) = tune(helper, Seq(matched, matched), jars)
+        assert(matchedValues(splitKey) == "268435456")
+        assert(matchedComments == Seq(s"'$splitKey' $warning"))
+      }
+      Seq(missing, cleared, scan.copy(split = matched.split)).foreach { unproven =>
+        val (values, comments) = tune(helper, Seq(matched, unproven), old)
+        assert(!values.contains(splitKey) && comments.exists(_.contains("1.12.0")))
+      }
+      val (values, comments) = tune(helper, Seq(conflict), old)
+      assert(!values.contains(splitKey) && comments.exists(_.contains("No single reliable")))
+      val history = Map("spark.rapids.sql.history.scanSplit.enabled" -> "true")
+      val (skipped, reasons) = tune(helper, Seq(matched), old, history)
+      assert(!skipped.contains(splitKey) && !reasons.exists(_.endsWith(warning)))
+      assert(tune(helper, Seq(matched))._2.isEmpty)
+      val (excluded, notes) = tune(helper, Seq(matched), old, skip = Seq(splitKey))
+      assert(!excluded.contains(splitKey) && notes.isEmpty)
+    }
+  }
+
+  test("Both tools scale in bytes regardless of adaptive settings and warn once for metric only") {
+    val adaptive = "spark.sql.iceberg.read.adaptive-split-size."
+    for {
+      helper <- tools
+      metricOnly <- Seq(false, true)
+      enabled <- Seq(None, Some("true"), Some("false"))
+      (mb, expected) <- Seq(64L -> "536870912", 512L -> "134217728")
+    } {
+      val settings = enabled.map(v => Map(adaptive + "enabled" -> v,
+        adaptive + "parallelism" -> (if (v == "true") "8" else "4"))).getOrElse(Map.empty)
+      val input = scan.copy(bytes = mb * oneMiB, metricOnly = metricOnly)
+      val props = if (metricOnly) settings else settings + (splitKey -> input.split.get.toString)
+      val (values, comments) = tune(helper, Seq(input, input), settings = props)
+      assert(values(splitKey) == expected && !values.keys.exists(_.startsWith(adaptive)))
+      assert(comments.size == (if (metricOnly) 1 else 0))
+    }
+  }
+
+  test("Respect both thresholds, the byte cap and higher priority split settings") {
+    def result(mb: Long, settings: Map[String, String] = Map.empty) =
+      tune(ProfilingAutoTunerHelper, Seq(scan.copy(bytes = mb * oneMiB)),
+        settings = settings)._1.get(splitKey)
+    assert(result(128).isEmpty && result(256).isEmpty)
+    assert(result(1).contains("4294967296"))
+    assert(result(64, Map("spark.cudf.sql.history.scanSplit.enabled" -> "true")).isEmpty)
+    Seq("spark.rapids.iceberg.global-setting", "spark.cudf.iceberg.catalog-setting.prod",
+      "spark.cudf.iceberg.table-setting.prod.db.events").foreach { prefix =>
+      assert(result(64, Map(s"$prefix.read-split-target-size" -> "268435456")).isEmpty)
+    }
   }
 
   test("base provider reports no reliable file scan input") {
@@ -278,7 +491,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
     val dataSources = Seq(dataSource(1L, 1, 10L), dataSource(1L, 1, 11L))
     val stageMetrics = Seq(stageMetric(10L, 300L * oneMiB), stageMetric(11L, 192L * oneMiB))
 
-    val result = FileScanInputMetrics.maxInputBytes(
+    val result = maxInputBytes(
       dataSources, stageMetrics, (_, version) => if (version == 1) Some(graph) else None)
 
     assert(result.contains(300.0 * oneMiB))
@@ -292,7 +505,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
     val dataSources = Seq(dataSource(1L, 1, 10L), dataSource(1L, 1, 11L))
     val stageMetrics = Seq(stageMetric(20L, 3140L * oneMiB), stageMetric(10L, 300L * oneMiB))
 
-    val result = FileScanInputMetrics.maxInputBytes(
+    val result = maxInputBytes(
       dataSources, stageMetrics, (_, _) => Some(graph))
 
     assert(result.contains(300.0 * oneMiB))
@@ -301,7 +514,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
   test("returns None without a trustworthy file scan") {
     val stageMetrics = Seq(stageMetric(20L, 3140L * oneMiB))
 
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       Seq.empty, stageMetrics, (_, _) => None).isEmpty)
   }
 
@@ -310,7 +523,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
     val staleDataSource = dataSource(1L, 0, 10L)
     val stageMetrics = Seq(stageMetric(20L, 300L * oneMiB))
 
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       Seq(staleDataSource), stageMetrics,
       (_, version) => if (version == 1) Some(graph) else None).isEmpty)
   }
@@ -322,11 +535,11 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
     val dataSources = Seq(dataSource(1L, 1, 10L))
     val stageMetrics = Seq(stageMetric(20L, 300L * oneMiB))
 
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       dataSources, stageMetrics, (_, _) => Some(nullDescGraph)).nonEmpty)
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       dataSources, stageMetrics, (_, _) => Some(emptyDescGraph)).nonEmpty)
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       dataSources, stageMetrics, (_, _) => Some(cacheGraph)).isEmpty)
   }
 
@@ -335,15 +548,15 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
     val unmappedGraph = buildGraph(Seq(GraphNodeSpec(11L, "Scan parquet", "file scan", 20)))
     val positiveStage = Seq(stageMetric(20L, 300L * oneMiB))
 
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       Seq(dataSource(1L, 1, 10L, fromFinalPlan = false)), positiveStage,
       (_, _) => Some(mappedGraph)).isEmpty)
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       Seq(dataSource(1L, 1, 10L)), positiveStage, (_, _) => None).isEmpty)
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       Seq(dataSource(1L, 1, 10L)), positiveStage,
       (_, _) => Some(unmappedGraph)).isEmpty)
-    assert(FileScanInputMetrics.maxInputBytes(
+    assert(maxInputBytes(
       Seq(dataSource(1L, 1, 10L)), Seq(stageMetric(20L, 0L)),
       (_, _) => Some(mappedGraph)).isEmpty)
   }
@@ -368,7 +581,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       assert(latestVersion.contains(ds.version))
       assert(FileScanInputMetrics.latestPlanGraph(app, ds.sqlID, ds.version - 1).isEmpty)
     }
-    val result = FileScanInputMetrics.maxInputBytes(
+    val result = maxInputBytes(
       dataSources, stageMetrics,
       (sqlId, version) => FileScanInputMetrics.latestPlanGraph(app, sqlId, version))
     val mappings = dataSources.map { ds =>

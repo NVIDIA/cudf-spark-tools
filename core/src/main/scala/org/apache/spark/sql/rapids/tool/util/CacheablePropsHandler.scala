@@ -19,6 +19,7 @@ package org.apache.spark.sql.rapids.tool.util
 import scala.jdk.CollectionConverters._
 
 import com.nvidia.spark.rapids.tool.planparser.db.DBLogMetadataEvent
+import com.nvidia.spark.rapids.tool.planparser.iceberg.IcebergHelper
 import com.nvidia.spark.rapids.tool.plugins.AppPropPlugContainerTrait
 import com.nvidia.spark.rapids.tool.profiling.ProfileUtils
 
@@ -134,6 +135,7 @@ trait CacheablePropsHandler extends AppPropPlugContainerTrait {
   var pysparkLogFlag = false
 
   var sparkProperties = Map[String, String]()
+  var initialIcebergSplit: Option[String] = None
   var classpathEntries = Map[String, String]()
   // set the fileEncoding to UTF-8 by default
   var systemProperties = Map[String, String]()
@@ -161,7 +163,10 @@ trait CacheablePropsHandler extends AppPropPlugContainerTrait {
   }
 
   def handleEnvUpdateForCachedProps(event: SparkListenerEnvironmentUpdate): Unit = {
-    sparkProperties ++= processPropKeys(event.environmentDetails("Spark Properties").toMap)
+    val properties = event.environmentDetails("Spark Properties").toMap
+    // SQL overrides are merged into sparkProperties and can belong to a later scan.
+    initialIcebergSplit = properties.get(IcebergHelper.SPLIT_SIZE)
+    sparkProperties ++= processPropKeys(properties)
     classpathEntries ++= event.environmentDetails("Classpath Entries").toMap
 
     updatePredicatesFromSparkProperties()

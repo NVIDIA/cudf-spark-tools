@@ -476,6 +476,15 @@ tuningDefinitions:
       defaultUnit: Byte
     specialValues:
       - "-1"
+  - label: spark.sql.iceberg.read.split-size
+    description: Target size in bytes for Iceberg scan splits.
+    enabled: true
+    level: job
+    category: tuning
+    confType:
+      name: long
+    comments:
+      missingPolicy: omit
   - label: spark.sql.files.maxPartitionBytes
     description: >-
       The maximum number of bytes to pack into a single partition when reading files.

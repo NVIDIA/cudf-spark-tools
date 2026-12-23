@@ -112,10 +112,11 @@ class QualAppSummaryInfoProvider(
     FileScanInputMetrics.latestPlanGraph(appInfo, sqlId, version)
   }
 
-  override lazy val getMaxFileScanInput: Option[Double] = {
-    FileScanInputMetrics.maxInputBytes(
-      dsInfo, rawAggMetrics.stageAggs, planGraphForSqlVersion)
-  }
+  override private[tool] lazy val scanInputs: FileScanInputMetrics.Inputs =
+    FileScanInputMetrics.collect(dsInfo, rawAggMetrics.stageAggs,
+      planGraphForSqlVersion, appInfo)
+
+  override def getMaxFileScanInput: Option[Double] = scanInputs.fileMax
 
   // Rapids Jar will be empty since CPU event logs are used here
   override def getRapidsJars: Seq[String] = {

@@ -26,6 +26,7 @@ import scala.util.matching.Regex
 
 import com.nvidia.spark.rapids.tool._
 import com.nvidia.spark.rapids.tool.planparser.db.DBVersionExtractor
+import com.nvidia.spark.rapids.tool.planparser.iceberg.IcebergHelper
 import com.nvidia.spark.rapids.tool.profiling._
 import com.nvidia.spark.rapids.tool.tuning.config.{CategoryEnum, MissingCommentPolicy,
   ProfTuningConfigProvider, PySparkMemoryRebalanceSource, PySparkMemoryTuningPolicy,
@@ -382,7 +383,12 @@ abstract class AutoTuner(
       // If the property is preserved, it should be included in the final recommendations.
       return true
     }
-    if (filterByUpdatedPropertiesEnabled) {
+    // Qualification also lists unchanged settings. Keep skipped scan settings in combined.conf.
+    val scanSetting = tuningEntry.name == IcebergHelper.SPLIT_SIZE ||
+      (tuningEntry.name == "spark.sql.files.maxPartitionBytes" &&
+        appInfoProvider.scanInputs.iceberg.nonEmpty && appInfoProvider.getMaxFileScanInput.isEmpty)
+    if (filterByUpdatedPropertiesEnabled ||
+        (scanSetting && platform.getUserEnforcedSparkProperty(tuningEntry.name).isEmpty)) {
       tuningEntry.isTuned()
     } else {
       tuningEntry.isEnabled()
@@ -2175,6 +2181,7 @@ abstract class AutoTuner(
     appendComment(classPathComments("rapids.shuffle.jars"))
     recommendFileCache()
     recommendMaxPartitionBytes()
+    recommendIcebergSplitSize()
     // Recommend shuffle partitions here.
     // Note that this may get overridden if AQE is enabled.
     recommendShufflePartitions()
@@ -2473,49 +2480,74 @@ abstract class AutoTuner(
     }
   }
 
-  /**
-   * Calculate max partition bytes using a max input size from a trustworthy file scan stage and
-   * the existing setting for maxPartitionBytes. Note that this won't apply the same on iceberg.
-   * Eg,
-   * TASK_INPUT_SIZE_THRESHOLD = {min: 128m, max: 256m}
-   * (1) Input:  currentMaxPartitionBytes = 512m
-   *             actualTaskInputSizeMB = 12m (below min threshold -> increase maxPartitionBytes)
-   *     Output: recommendedMaxPartitionBytes = 512m * (128m/12m) = 4g (hit max value)
-   * (2) Input:  currentMaxPartitionBytes = 2g
-   *             actualTaskInputSizeMB = 512m (above max threshold -> decrease maxPartitionBytes)
-   *     Output: recommendedMaxPartitionBytes = 2g / (512m/128m) = 512m
-   */
-  protected def calculateMaxPartitionBytesInMB(currentMaxPartitionBytes: String): Option[Long] = {
-    appInfoProvider.getMaxFileScanInput.flatMap { maxFileScanInput =>
-      val actualTaskInputSizeMB = maxFileScanInput / 1024 / 1024
-      val currentMaxPartitionBytesMB = StringUtils.convertToMB(
-        currentMaxPartitionBytes, Some(ByteUnit.BYTE))
-      // Get the min and max thresholds for the task input size
-      val taskInputSizeThreshold = configProvider.getEntry("TASK_INPUT_SIZE_THRESHOLD")
-      val minTaskInputSizeThresholdMB = taskInputSizeThreshold.getMinAsMemory(ByteUnit.MiB)
-      val maxTaskInputSizeThresholdMB = taskInputSizeThreshold.getMaxAsMemory(ByteUnit.MiB)
-      // Get the upper bound for the max partition bytes
-      val maxAllowedPartitionBytesMB =
-        configProvider.getEntry("MAX_PARTITION_BYTES").getMaxAsMemory(ByteUnit.MiB)
+  private def scaledScanSize(current: Long, inputBytes: Double, unit: ByteUnit): Option[Long] = {
+    val threshold = configProvider.getEntry("TASK_INPUT_SIZE_THRESHOLD")
+    val min = threshold.getMinAsMemory(ByteUnit.MiB)
+    val max = threshold.getMaxAsMemory(ByteUnit.MiB)
+    val cap = configProvider.getEntry("MAX_PARTITION_BYTES").getMaxAsMemory(unit)
+    val input = inputBytes / 1024 / 1024
+    if (input == 0) Some(current)
+    else if (input < min) Some(math.min(cap.toDouble, current * (min / input)).toLong)
+    else if (input > max) Some(math.min(cap.toDouble, current / (input / max)).toLong)
+    else None
+  }
 
-      if (actualTaskInputSizeMB == 0.0) {
-        Some(currentMaxPartitionBytesMB)
-      } else if (actualTaskInputSizeMB > 0 &&
-          actualTaskInputSizeMB < minTaskInputSizeThresholdMB) {
-        // If task input too small (< min threshold): increase partition size to get bigger tasks
-        val recommendedMaxPartitionBytesMB = Math.min(
-          currentMaxPartitionBytesMB * (minTaskInputSizeThresholdMB / actualTaskInputSizeMB),
-          maxAllowedPartitionBytesMB)
-        Some(recommendedMaxPartitionBytesMB.toLong)
-      } else if (actualTaskInputSizeMB > maxTaskInputSizeThresholdMB) {
-        // If task input too large (> max threshold): decrease partition size to get smaller tasks
-        val recommendedMaxPartitionBytesMB = Math.min(
-          currentMaxPartitionBytesMB / (actualTaskInputSizeMB / maxTaskInputSizeThresholdMB),
-          maxAllowedPartitionBytesMB)
-        Some(recommendedMaxPartitionBytesMB.toLong)
+  protected def calculateMaxPartitionBytesInMB(currentMaxPartitionBytes: String): Option[Long] = {
+    appInfoProvider.getMaxFileScanInput.flatMap { bytes =>
+      val current = StringUtils.convertToMB(currentMaxPartitionBytes, Some(ByteUnit.BYTE))
+      scaledScanSize(current, bytes, ByteUnit.MiB)
+    }
+  }
+
+  private def recommendIcebergSplitSize(): Unit = {
+    val key = IcebergHelper.SPLIT_SIZE
+    val scans = appInfoProvider.scanInputs.iceberg
+    if (scans.isEmpty || ignoreRecommendation(key)) {
+      return
+    }
+
+    val versions = appInfoProvider.getClassPathEntries.keysIterator
+      .map(path => new java.io.File(path).getName)
+      .collect { case AutoTuner.icebergJar(version) => version }.toSet
+    val properties = appInfoProvider.getAllProperties
+    val historyEnabled = Seq("spark.cudf.sql", "spark.rapids.sql").exists(prefix =>
+      properties.get(s"$prefix.history.scanSplit.enabled").exists(_.equalsIgnoreCase("true")))
+    // Shortcut: a scan that reports its split target is treated as supporting the session setting.
+    // Custom builds can add both features without changing the Iceberg version.
+    // Use the version alone once a stock release ships both features.
+    val versionSupported = versions.size == 1 &&
+      ToolUtils.compareVersions(versions.head, "1.12.0").exists(_ >= 0)
+    if (!versionSupported && !scans.forall(_.hasEffectiveSplit)) {
+      val reason = if (versions.size == 1) {
+        "The session split setting requires Iceberg 1.12.0 or later."
       } else {
-        // If task input within range: no adjustment needed
-        None
+        "Could not verify Iceberg session split support."
+      }
+      appendComment(key, reason)
+    } else if (historyEnabled || properties.keys.exists(k =>
+        (k.startsWith("spark.rapids.iceberg.") || k.startsWith("spark.cudf.iceberg.")) &&
+          k.endsWith(".read-split-target-size"))) {
+      appendComment(key, "History sizing or a RAPIDS read override controls Iceberg splits.")
+    } else {
+      scans.map(_.split).distinct match {
+        case Seq(Some(current)) =>
+          // Iceberg parses a decimal byte count and rejects Spark memory suffixes.
+          scaledScanSize(current, scans.map(_.bytes).max.toDouble, ByteUnit.BYTE)
+            .filter(size => size > 0 && size != current).foreach { size =>
+              appendRecommendation(key, size)
+              if (recommendations.get(key).exists(shouldIncludeInFinalRecommendations)) {
+                if (!versionSupported) {
+                  appendComment(key, "This Iceberg build reports its split target, so the " +
+                    "session split setting is assumed to work. Confirm it before relying " +
+                    "on this value.")
+                }
+                if (scans.exists(_.metricOnly)) {
+                  appendComment(key, "A fixed split bypasses adaptive sizing. " +
+                    "Read options take priority.")
+                }
+              }
+            }
+        case _ => appendComment(key, "No single reliable Iceberg split target was available.")
       }
     }
   }
@@ -3285,6 +3317,10 @@ abstract class AutoTuner(
 }
 
 object AutoTuner {
+  private val icebergJar =
+    ("""(?:org\.apache\.iceberg_)?iceberg-""" +
+      """(?:spark-runtime-\d+\.\d+_\d+\.\d+-)?(\d+\.\d+\.\d+(?:-\S+)?)\.jar""").r
+
   private[tuning] val CACHE_SERIALIZER_PROPERTY = "spark.sql.cache.serializer"
   private[tuning] val OFF_HEAP_PROPERTIES =
     Seq("spark.memory.offHeap.enabled", "spark.memory.offHeap.size")
@@ -3358,7 +3394,8 @@ class ProfilingAutoTuner(
     val calculatedValueFromInputSize = super.calculateMaxPartitionBytesInMB(maxPartitionBytes)
     getPropertyValue("spark.sql.files.maxPartitionBytes") match {
       case Some(currentValue) if appInfoProvider.getMaxFileScanInput.nonEmpty &&
-          appInfoProvider.scanStagesWithGpuOom.nonEmpty =>
+          (appInfoProvider.scanStagesWithGpuOom -- appInfoProvider.scanInputs.icebergStages)
+            .nonEmpty =>
         // GPU OOM detected. We may want to reduce max partition size.
         val halvedValue = StringUtils.convertToMB(currentValue, Some(ByteUnit.BYTE)) / 2
         // Choose the minimum between the calculated value and half of the current value.

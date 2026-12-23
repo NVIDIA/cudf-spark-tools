@@ -2510,8 +2510,14 @@ abstract class AutoTuner(
       .map(path => new java.io.File(path).getName)
       .collect { case AutoTuner.icebergJar(version) => version }.toSet
     val properties = appInfoProvider.getAllProperties
-    val historyEnabled = Seq("spark.cudf.sql", "spark.rapids.sql").exists(prefix =>
-      properties.get(s"$prefix.history.scanSplit.enabled").exists(_.equalsIgnoreCase("true")))
+    // TODO: Resolve spark.cudf and spark.rapids aliases consistently across Tools.
+    def historySetting(name: String): Option[String] =
+      properties.get(s"spark.cudf.sql.history.$name")
+        .orElse(properties.get(s"spark.rapids.sql.history.$name")).map(_.trim)
+
+    val historyEnabled = historySetting("scanSplit.enabled").exists(_.equalsIgnoreCase("true")) &&
+      historySetting("metrics.provider").exists(p => p.nonEmpty && !p.equalsIgnoreCase("none"))
+
     // Shortcut: a scan that reports its split target is treated as supporting the session setting.
     // Custom builds can add both features without changing the Iceberg version.
     // Use the version alone once a stock release ships both features.
@@ -2524,10 +2530,13 @@ abstract class AutoTuner(
         "Could not verify Iceberg session split support."
       }
       appendComment(key, reason)
-    } else if (historyEnabled || properties.keys.exists(k =>
+    } else if (historyEnabled) {
+      appendComment(key, "History-based scan sizing is enabled and may override the " +
+        "Iceberg split size.")
+    } else if (properties.keys.exists(k =>
         (k.startsWith("spark.rapids.iceberg.") || k.startsWith("spark.cudf.iceberg.")) &&
           k.endsWith(".read-split-target-size"))) {
-      appendComment(key, "History sizing or a RAPIDS read override controls Iceberg splits.")
+      appendComment(key, "A plugin read override may take precedence over the Iceberg split size.")
     } else {
       scans.map(_.split).distinct match {
         case Seq(Some(current)) =>

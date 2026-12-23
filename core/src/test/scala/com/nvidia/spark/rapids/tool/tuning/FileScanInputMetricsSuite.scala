@@ -383,7 +383,8 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       }
       val (values, comments) = tune(helper, Seq(conflict), old)
       assert(!values.contains(splitKey) && comments.exists(_.contains("No single reliable")))
-      val history = Map("spark.rapids.sql.history.scanSplit.enabled" -> "true")
+      val history = Map("spark.rapids.sql.history.scanSplit.enabled" -> "true",
+        "spark.rapids.sql.history.metrics.provider" -> "local")
       val (skipped, reasons) = tune(helper, Seq(matched), old, history)
       assert(!skipped.contains(splitKey) && !reasons.exists(_.endsWith(warning)))
       assert(tune(helper, Seq(matched))._2.isEmpty)
@@ -410,13 +411,29 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
     }
   }
 
+  test("History sizing needs a provider and spark.cudf wins for each setting") {
+    val enabled = "spark.cudf.sql.history.scanSplit.enabled"
+    val provider = "spark.cudf.sql.history.metrics.provider"
+    val legacy = Map("spark.rapids.sql.history.scanSplit.enabled" -> "true",
+      "spark.rapids.sql.history.metrics.provider" -> "local")
+    def result(settings: Map[String, String]) =
+      tune(ProfilingAutoTunerHelper, Seq(scan), settings = settings)._1.get(splitKey)
+
+    assert(result(Map(enabled -> "true", provider -> "local")).isEmpty)
+    assert(result(Map(enabled -> "true", "spark.rapids.sql.history.metrics.provider" -> "local"))
+      .isEmpty)
+    Seq(Map(enabled -> "true"), Map(provider -> "local"), legacy + (enabled -> "false"),
+      legacy + (provider -> " NONE ")).foreach { settings =>
+      assert(result(settings).contains("536870912"))
+    }
+  }
+
   test("Respect both thresholds, the byte cap and higher priority split settings") {
     def result(mb: Long, settings: Map[String, String] = Map.empty) =
       tune(ProfilingAutoTunerHelper, Seq(scan.copy(bytes = mb * oneMiB)),
         settings = settings)._1.get(splitKey)
     assert(result(128).isEmpty && result(256).isEmpty)
     assert(result(1).contains("4294967296"))
-    assert(result(64, Map("spark.cudf.sql.history.scanSplit.enabled" -> "true")).isEmpty)
     Seq("spark.rapids.iceberg.global-setting", "spark.cudf.iceberg.catalog-setting.prod",
       "spark.cudf.iceberg.table-setting.prod.db.events").foreach { prefix =>
       assert(result(64, Map(s"$prefix.read-split-target-size" -> "268435456")).isEmpty)

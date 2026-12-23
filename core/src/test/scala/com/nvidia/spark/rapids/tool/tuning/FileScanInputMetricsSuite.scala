@@ -383,10 +383,12 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       }
       val (values, comments) = tune(helper, Seq(conflict), old)
       assert(!values.contains(splitKey) && comments.exists(_.contains("No single reliable")))
-      val history = Map("spark.rapids.sql.history.scanSplit.enabled" -> "true",
+      val history = Map("spark.rapids.sql.history.scanSplit.enabled" -> " TRUE ",
         "spark.rapids.sql.history.metrics.provider" -> "local")
-      val (skipped, reasons) = tune(helper, Seq(matched), old, history)
-      assert(!skipped.contains(splitKey) && !reasons.exists(_.endsWith(warning)))
+      val (skipped, reasons) = tune(helper, Seq(matched, matched), old, history)
+      assert(!skipped.contains(splitKey))
+      assert(reasons == Seq(s"'$splitKey' History-based scan sizing is enabled and may " +
+        "override the Iceberg split size."))
       assert(tune(helper, Seq(matched))._2.isEmpty)
       val (excluded, notes) = tune(helper, Seq(matched), old, skip = Seq(splitKey))
       assert(!excluded.contains(splitKey) && notes.isEmpty)
@@ -429,14 +431,19 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
   }
 
   test("Respect both thresholds, the byte cap and higher priority split settings") {
-    def result(mb: Long, settings: Map[String, String] = Map.empty) =
-      tune(ProfilingAutoTunerHelper, Seq(scan.copy(bytes = mb * oneMiB)),
-        settings = settings)._1.get(splitKey)
+    def result(mb: Long) =
+      tune(ProfilingAutoTunerHelper, Seq(scan.copy(bytes = mb * oneMiB)))._1.get(splitKey)
     assert(result(128).isEmpty && result(256).isEmpty)
     assert(result(1).contains("4294967296"))
     Seq("spark.rapids.iceberg.global-setting", "spark.cudf.iceberg.catalog-setting.prod",
       "spark.cudf.iceberg.table-setting.prod.db.events").foreach { prefix =>
-      assert(result(64, Map(s"$prefix.read-split-target-size" -> "268435456")).isEmpty)
+      val settings = Map(s"$prefix.read-split-target-size" -> "268435456")
+      tools.foreach { helper =>
+        val (values, comments) = tune(helper, Seq(scan, scan), settings = settings)
+        assert(!values.contains(splitKey))
+        assert(comments == Seq(s"'$splitKey' A plugin read override may take precedence " +
+          "over the Iceberg split size."))
+      }
     }
   }
 

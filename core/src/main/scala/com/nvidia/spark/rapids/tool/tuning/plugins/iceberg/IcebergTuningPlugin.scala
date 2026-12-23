@@ -20,8 +20,11 @@ import com.nvidia.spark.rapids.tool.plugins.ConditionTrait
 import com.nvidia.spark.rapids.tool.tuning.AutoTuner
 import com.nvidia.spark.rapids.tool.tuning.plugins.BaseTuningPlugin
 
+/**
+ * Activates when the application has Iceberg scans with input.
+ * Catalog settings alone do not show whether the application read Iceberg data.
+ */
 class IcebergTuningPlugin(tunerInst: AutoTuner) extends BaseTuningPlugin(tunerInst) {
-  // Catalog settings alone do not tell us whether the application read Iceberg data.
   override val activationCond: ConditionTrait[AutoTuner] =
     (tuner: AutoTuner) => tuner.appInfoProvider.scanInputs.iceberg.nonEmpty
 }

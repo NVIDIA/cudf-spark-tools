@@ -50,7 +50,7 @@ private[tool] object FileScanInputMetrics {
 
   def icebergInput(app: AppBase, sqlId: Long, metric: Option[Long], bytes: Long): IcebergInput = {
     val session = app.sqlIdToInfo.get(sqlId)
-      .flatMap(_.modifiedConfigs.get(IcebergHelper.SPLIT_SIZE))
+      .flatMap(_.modifiedConfigs.get(IcebergHelper.CONF_ICEBERG_SPLIT_SIZE))
       .orElse(app.initialIcebergSplit)
     val configured = session.flatMap(s => Try(s.toLong).toOption).filter(_ > 0)
     // Runtime filtering can lower or clear the target. The last update wins.

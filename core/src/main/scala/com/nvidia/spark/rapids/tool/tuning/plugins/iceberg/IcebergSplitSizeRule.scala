@@ -23,15 +23,19 @@ import com.nvidia.spark.rapids.tool.tuning.plugins.BaseTuningRule
 import org.apache.spark.network.util.ByteUnit
 import org.apache.spark.sql.rapids.tool.ToolUtils
 
+/**
+ * Checks session support, history sizing and plugin overrides in order.
+ * If the scans share a split target, scales it using the largest task input.
+ */
 class IcebergSplitSizeRule extends BaseTuningRule {
   private val icebergJar =
     ("""(?:org\.apache\.iceberg_)?iceberg-""" +
       """(?:spark-runtime-\d+\.\d+_\d+\.\d+-)?(\d+\.\d+\.\d+(?:-\S+)?)\.jar""").r
 
   override def apply(tuner: AutoTuner): Unit = {
-    val key = IcebergHelper.SPLIT_SIZE
+    val key = IcebergHelper.CONF_ICEBERG_SPLIT_SIZE
     val scans = tuner.appInfoProvider.scanInputs.iceberg
-    if (tuner.ignoreRecommendation(key)) {
+    if (scans.isEmpty || tuner.ignoreRecommendation(key)) {
       return
     }
 

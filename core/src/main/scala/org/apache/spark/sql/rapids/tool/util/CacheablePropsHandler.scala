@@ -165,7 +165,7 @@ trait CacheablePropsHandler extends AppPropPlugContainerTrait {
   def handleEnvUpdateForCachedProps(event: SparkListenerEnvironmentUpdate): Unit = {
     val properties = event.environmentDetails("Spark Properties").toMap
     // SQL overrides are merged into sparkProperties and can belong to a later scan.
-    initialIcebergSplit = properties.get(IcebergHelper.SPLIT_SIZE)
+    initialIcebergSplit = properties.get(IcebergHelper.CONF_ICEBERG_SPLIT_SIZE)
     sparkProperties ++= processPropKeys(properties)
     classpathEntries ++= event.environmentDetails("Classpath Entries").toMap
 

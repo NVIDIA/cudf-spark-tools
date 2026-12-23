@@ -384,7 +384,7 @@ abstract class AutoTuner(
       return true
     }
     // Qualification also lists unchanged settings. Keep skipped scan settings in combined.conf.
-    val scanSetting = tuningEntry.name == IcebergHelper.SPLIT_SIZE ||
+    val scanSetting = tuningEntry.name == IcebergHelper.CONF_ICEBERG_SPLIT_SIZE ||
       (tuningEntry.name == "spark.sql.files.maxPartitionBytes" &&
         appInfoProvider.scanInputs.iceberg.nonEmpty && appInfoProvider.getMaxFileScanInput.isEmpty)
     if (filterByUpdatedPropertiesEnabled ||

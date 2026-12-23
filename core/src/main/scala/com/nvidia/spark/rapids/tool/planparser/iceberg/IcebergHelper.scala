@@ -32,7 +32,8 @@ import org.apache.spark.sql.rapids.tool.util.EventUtils.SPARK_CATALOG_REGEX
  * Per-operation GPU support gates live in `IcebergGpuSupport`.
  */
 object IcebergHelper extends PropConditionOnSparkExtTrait {
-  val SPLIT_SIZE = "spark.sql.iceberg.read.split-size"
+  // Session setting for the Iceberg read split target in bytes.
+  val CONF_ICEBERG_SPLIT_SIZE: String = "spark.sql.iceberg.read.split-size"
 
   // An Iceberg app is identified using the following properties from spark properties.
   override val extensionRegxMap: Map[String, String] = Map(

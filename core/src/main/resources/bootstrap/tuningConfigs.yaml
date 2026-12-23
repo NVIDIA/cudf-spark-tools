@@ -536,6 +536,11 @@ pluginConfigs:
       # priority: 50        # (default) Normal priority - can be uncommented to override
       enabled: true         # Plugin is active and will be used during tuning
 
+    - name: icebergTuningPlugin
+      description: Tunes applications that read Iceberg tables.
+      className: com.nvidia.spark.rapids.tool.tuning.plugins.iceberg.IcebergTuningPlugin
+      enabled: true
+
   tuningRules:
     #-----------------------------------------------------------------------------
     # Delta Lake OSS Plugin Rules
@@ -580,3 +585,9 @@ pluginConfigs:
         spark.executor.extraJavaOptions to -XX:-UseTransparentHugePages.
       className: com.nvidia.spark.rapids.tool.tuning.plugins.emr.EmrThpExecutorRule
       pluginName: emrTuningPlugin
+
+    - name: IcebergSplitSizeRule
+      description: Recommends an Iceberg split size from observed task input.
+      className: com.nvidia.spark.rapids.tool.tuning.plugins.iceberg.IcebergSplitSizeRule
+      pluginName: icebergTuningPlugin
+      enabled: true

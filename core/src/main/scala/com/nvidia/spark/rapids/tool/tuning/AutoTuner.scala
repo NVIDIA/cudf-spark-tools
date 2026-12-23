@@ -616,7 +616,7 @@ abstract class AutoTuner(
    * @param key the property to check
    * @return true if the recommendation should be ignored, false otherwise
    */
-  private def ignoreRecommendation(key: String): Boolean = {
+  private[tuning] def ignoreRecommendation(key: String): Boolean = {
     skippedRecommendations.contains(key) || limitedLogicRecommendations.contains(key) ||
       platform.getUserEnforcedSparkProperty(key).isDefined
   }
@@ -2181,7 +2181,6 @@ abstract class AutoTuner(
     appendComment(classPathComments("rapids.shuffle.jars"))
     recommendFileCache()
     recommendMaxPartitionBytes()
-    recommendIcebergSplitSize()
     // Recommend shuffle partitions here.
     // Note that this may get overridden if AQE is enabled.
     recommendShufflePartitions()
@@ -2480,7 +2479,8 @@ abstract class AutoTuner(
     }
   }
 
-  private def scaledScanSize(current: Long, inputBytes: Double, unit: ByteUnit): Option[Long] = {
+  private[tuning] def scaledScanSize(
+      current: Long, inputBytes: Double, unit: ByteUnit): Option[Long] = {
     val threshold = configProvider.getEntry("TASK_INPUT_SIZE_THRESHOLD")
     val min = threshold.getMinAsMemory(ByteUnit.MiB)
     val max = threshold.getMaxAsMemory(ByteUnit.MiB)
@@ -2496,68 +2496,6 @@ abstract class AutoTuner(
     appInfoProvider.getMaxFileScanInput.flatMap { bytes =>
       val current = StringUtils.convertToMB(currentMaxPartitionBytes, Some(ByteUnit.BYTE))
       scaledScanSize(current, bytes, ByteUnit.MiB)
-    }
-  }
-
-  private def recommendIcebergSplitSize(): Unit = {
-    val key = IcebergHelper.SPLIT_SIZE
-    val scans = appInfoProvider.scanInputs.iceberg
-    if (scans.isEmpty || ignoreRecommendation(key)) {
-      return
-    }
-
-    val versions = appInfoProvider.getClassPathEntries.keysIterator
-      .map(path => new java.io.File(path).getName)
-      .collect { case AutoTuner.icebergJar(version) => version }.toSet
-    val properties = appInfoProvider.getAllProperties
-    // TODO: Resolve spark.cudf and spark.rapids aliases consistently across Tools.
-    def historySetting(name: String): Option[String] =
-      properties.get(s"spark.cudf.sql.history.$name")
-        .orElse(properties.get(s"spark.rapids.sql.history.$name")).map(_.trim)
-
-    val historyEnabled = historySetting("scanSplit.enabled").exists(_.equalsIgnoreCase("true")) &&
-      historySetting("metrics.provider").exists(p => p.nonEmpty && !p.equalsIgnoreCase("none"))
-
-    // Shortcut: a scan that reports its split target is treated as supporting the session setting.
-    // Custom builds can add both features without changing the Iceberg version.
-    // Use the version alone once a stock release ships both features.
-    val versionSupported = versions.size == 1 &&
-      ToolUtils.compareVersions(versions.head, "1.12.0").exists(_ >= 0)
-    if (!versionSupported && !scans.forall(_.hasEffectiveSplit)) {
-      val reason = if (versions.size == 1) {
-        "The session split setting requires Iceberg 1.12.0 or later."
-      } else {
-        "Could not verify Iceberg session split support."
-      }
-      appendComment(key, reason)
-    } else if (historyEnabled) {
-      appendComment(key, "History-based scan sizing is enabled and may override the " +
-        "Iceberg split size.")
-    } else if (properties.keys.exists(k =>
-        (k.startsWith("spark.rapids.iceberg.") || k.startsWith("spark.cudf.iceberg.")) &&
-          k.endsWith(".read-split-target-size"))) {
-      appendComment(key, "A plugin read override may take precedence over the Iceberg split size.")
-    } else {
-      scans.map(_.split).distinct match {
-        case Seq(Some(current)) =>
-          // Iceberg parses a decimal byte count and rejects Spark memory suffixes.
-          scaledScanSize(current, scans.map(_.bytes).max.toDouble, ByteUnit.BYTE)
-            .filter(size => size > 0 && size != current).foreach { size =>
-              appendRecommendation(key, size)
-              if (recommendations.get(key).exists(shouldIncludeInFinalRecommendations)) {
-                if (!versionSupported) {
-                  appendComment(key, "This Iceberg build reports its split target, so the " +
-                    "session split setting is assumed to work. Confirm it before relying " +
-                    "on this value.")
-                }
-                if (scans.exists(_.metricOnly)) {
-                  appendComment(key, "A fixed split bypasses adaptive sizing. " +
-                    "Read options take priority.")
-                }
-              }
-            }
-        case _ => appendComment(key, "No single reliable Iceberg split target was available.")
-      }
     }
   }
 
@@ -3326,10 +3264,6 @@ abstract class AutoTuner(
 }
 
 object AutoTuner {
-  private val icebergJar =
-    ("""(?:org\.apache\.iceberg_)?iceberg-""" +
-      """(?:spark-runtime-\d+\.\d+_\d+\.\d+-)?(\d+\.\d+\.\d+(?:-\S+)?)\.jar""").r
-
   private[tuning] val CACHE_SERIALIZER_PROPERTY = "spark.sql.cache.serializer"
   private[tuning] val OFF_HEAP_PROPERTIES =
     Seq("spark.memory.offHeap.enabled", "spark.memory.offHeap.size")

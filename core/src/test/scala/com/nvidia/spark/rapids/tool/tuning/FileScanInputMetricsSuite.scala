@@ -25,6 +25,8 @@ import com.nvidia.spark.rapids.tool.profiling.{ApplicationSummaryInfo, CollectIn
   DataSourceProfileResult, DriverAccumCase, ProfileArgs, PySparkMemoryEvidence,
   ShuffleInputProvenance, ShuffleStageInputAnalysis, SingleAppSummaryInfoProvider,
   SQLExecutionInfoClass, StageAggTaskMetricsProfileResult}
+import com.nvidia.spark.rapids.tool.tuning.config.TuningConfiguration
+import com.nvidia.spark.rapids.tool.tuning.plugins.iceberg.IcebergSplitSizeRule
 import com.nvidia.spark.rapids.tool.views.RawMetricProfilerView
 
 import org.apache.spark.scheduler.SparkListenerEvent
@@ -32,7 +34,7 @@ import org.apache.spark.sql.rapids.tool.{AccumToStageRetriever, AppBase}
 import org.apache.spark.sql.rapids.tool.plangraph.{SparkPlanGraph, SparkPlanGraphNode,
   SQLPlanMetric, ToolsPlanGraph}
 import org.apache.spark.sql.rapids.tool.profiling.ApplicationInfo
-import org.apache.spark.sql.rapids.tool.util.RapidsToolsConfUtil
+import org.apache.spark.sql.rapids.tool.util.{PropertiesLoader, RapidsToolsConfUtil}
 
 class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
   private val oneMiB = 1024L * 1024L
@@ -206,8 +208,10 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
   private def tuner(
       provider: AppSummaryInfoBaseProvider,
       helper: AutoTunerHelper,
-      properties: Map[String, String]): AutoTuner = {
-    val platform = PlatformFactory.createInstance(PlatformNames.EMR)
+      properties: Map[String, String],
+      config: Option[TuningConfiguration] = None,
+      target: Option[TargetClusterProps] = None): AutoTuner = {
+    val platform = PlatformFactory.createInstance(PlatformNames.EMR, target)
     platform.configureClusterInfoFromEventLog(
       coresPerExecutor = 8,
       execsPerNode = 1,
@@ -215,7 +219,7 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       numExecutorNodes = 2,
       sparkProperties = properties,
       systemProperties = Map.empty)
-    helper.buildAutoTunerFromProps(provider, platform)
+    helper.buildAutoTunerFromProps(provider, platform, userProvidedTuningConfigs = config)
   }
 
   private def maxPartitionRecommendation(
@@ -237,16 +241,16 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
   private val scan = FileScanInputMetrics.IcebergInput(64 * oneMiB, Some(256 * oneMiB), false)
   private val tools = Seq(QualificationAutoTunerHelper, ProfilingAutoTunerHelper)
 
-  private def tune(
+  private def icebergTuner(
       helper: AutoTunerHelper,
-      scans: Seq[FileScanInputMetrics.IcebergInput],
-      jars: Seq[String] = Seq("iceberg-1.12.0.jar"),
+      inputs: FileScanInputMetrics.Inputs,
       settings: Map[String, String] = Map.empty,
-      skip: Seq[String] = Seq.empty): (Map[String, String], Seq[String]) = {
+      jars: Seq[String] = Nil,
+      config: Option[TuningConfiguration] = None,
+      target: Option[TargetClusterProps] = None): AutoTuner = {
     val props = Map("spark.master" -> "yarn", "spark.executor.cores" -> "8",
       "spark.executor.instances" -> "2", "spark.executor.memory" -> "16g", mpb -> "256m") ++
       settings
-    val inputs = FileScanInputMetrics.Inputs(None, scans, Set(10L))
     val paths = jars.map(jar => jar -> "System Classpath").toMap
     val provider = if (helper == QualificationAutoTunerHelper) {
       new TestQualProvider(Nil, Nil, None, props) {
@@ -259,7 +263,17 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
         override def getClassPathEntries: Map[String, String] = paths
       }
     }
-    val auto = tuner(provider, helper, props)
+    tuner(provider, helper, props, config, target)
+  }
+
+  private def tune(
+      helper: AutoTunerHelper,
+      scans: Seq[FileScanInputMetrics.IcebergInput],
+      jars: Seq[String] = Seq("iceberg-1.12.0.jar"),
+      settings: Map[String, String] = Map.empty,
+      skip: Seq[String] = Seq.empty): (Map[String, String], Seq[String]) = {
+    val inputs = FileScanInputMetrics.Inputs(None, scans, Set(10L))
+    val auto = icebergTuner(helper, inputs, settings, jars)
     val (entries, comments) = auto.getRecommendedProperties(Some(skip),
       showOnlyUpdatedProps = helper == ProfilingAutoTunerHelper)
     val values = entries.map(e => e.name -> e.getTuneValue()).toMap
@@ -270,6 +284,61 @@ class FileScanInputMetricsSuite extends ProfilingAutoTunerSuiteBase {
       case _ =>
     }
     (values, comments.map(_.comment).filter(_.contains(splitKey)))
+  }
+
+  private val icebergOnly = FileScanInputMetrics.Inputs(None,
+    Seq(scan.copy(hasEffectiveSplit = true)), Set(10L))
+
+  test("A scan activates the split rule once even without catalog settings") {
+    tools.foreach { helper =>
+      val auto = icebergTuner(helper, icebergOnly)
+      val entries = auto.getRecommendedProperties()._1
+      val rules = auto.pluginManager.getTuningRulesSeq.collect {
+        case rule: IcebergSplitSizeRule => rule
+      }
+      assert(rules.size == 1 && rules.head.applicationCount == 1)
+      assert(entries.exists(e => e.name == splitKey && e.getTuneValue() == "536870912"))
+    }
+  }
+
+  test("A catalog without a scan leaves the split rule inactive") {
+    val catalog = Map("spark.sql.catalog.prod" -> "org.apache.iceberg.spark.SparkCatalog")
+    val auto = icebergTuner(QualificationAutoTunerHelper,
+      FileScanInputMetrics.Inputs(None, Nil, Set.empty), catalog)
+    assert(!auto.pluginManager.getTuningRulesSeq.exists(_.isInstanceOf[IcebergSplitSizeRule]))
+  }
+
+  Seq("plugin" -> "tuningPlugins: [{name: icebergTuningPlugin, enabled: false}]",
+    "rule" -> ("tuningRules: [{name: IcebergSplitSizeRule, " +
+      "pluginName: icebergTuningPlugin, enabled: false}]")).foreach { case (kind, overrideYaml) =>
+    test(s"Disabling the Iceberg $kind leaves only file scans eligible for MPB") {
+      val config = PropertiesLoader[TuningConfiguration]
+        .loadFromContent(s"pluginConfigs:\n  $overrideYaml").get
+      for (helper <- tools; file <- Seq(None, Some(32.0 * oneMiB))) {
+        val auto = icebergTuner(helper, icebergOnly.copy(fileMax = file), config = Some(config))
+        val (entries, comments) = auto.getRecommendedProperties()
+        assert(!auto.pluginManager.getTuningRulesSeq.exists(_.isInstanceOf[IcebergSplitSizeRule]))
+        assert(!entries.exists(_.name == splitKey))
+        assert(!comments.exists(_.comment.contains(splitKey)))
+        assert(entries.find(_.name == mpb).map(_.getTuneValue()) == file.map(_ => "1g"))
+      }
+    }
+  }
+
+  test("The split rule respects preserved and enforced values") {
+    val settings = Map(splitKey -> "268435456")
+    val preserve = new TargetClusterProps()
+    preserve.sparkProperties.preserve.add(splitKey)
+    val enforce = new TargetClusterProps()
+    enforce.sparkProperties.enforced.put(splitKey, "134217728")
+    val cases = Seq(preserve -> "268435456", enforce -> "134217728")
+    for (helper <- tools; (target, expected) <- cases) {
+      val auto = icebergTuner(helper, icebergOnly, settings, target = Some(target))
+      val (entries, comments) = auto.getRecommendedProperties()
+      assert(auto.combineSparkProperties(entries).exists(e =>
+        e.property == splitKey && e.value == expected))
+      assert(!comments.exists(_.comment.contains("assumed to work")))
+    }
   }
 
   test("Iceberg uses the final driver update for this SQL or its own session split") {

@@ -78,13 +78,13 @@ trait AppRapidsJarViewTrait extends ViewableTrait[RapidsJarProfileResult] {
 
   def getRawView(app: AppBase, index: Int): Seq[RapidsJarProfileResult] = {
     if (app.gpuMode) {
-      // Look for rapids-4-spark and cuDF jar in classPathEntries
-      val rapidsJars = app.classpathEntries.filterKeys(_ matches ToolUtils.RAPIDS_JAR_REGEX.regex)
+      // Look for the plugin and cuDF jars in classPathEntries
+      val rapidsJars = app.classpathEntries.filterKeys(ToolUtils.isRapidsJar)
       if (rapidsJars.nonEmpty) {
         val cols = rapidsJars.keys.toSeq
         cols.map(jar => RapidsJarProfileResult(jar))
       } else {
-        // Look for the rapids-4-spark and cuDF jars in Spark Properties
+        // Look for the plugin and cuDF jars in Spark Properties
         ToolUtils.extractRAPIDSJarsFromProps(app.sparkProperties).map {
           jar => RapidsJarProfileResult(jar)
         }.toSeq

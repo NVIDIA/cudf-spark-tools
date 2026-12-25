@@ -650,6 +650,21 @@ class TestDefaultFeaturizerDataSource(SparkRapidsToolsUT):
         monkeypatch.setattr('spark_rapids_tools.tools.qualx.config._config', None)
         get_config(reload=True)
 
+    @pytest.mark.parametrize('plugin', ['rapids-4-spark_2.12-25.08.0', 'cudf-spark_2.13-26.10.0-SNAPSHOT'])
+    def test_plugin_and_cudf_jar_versions(self, tmp_path, default, plugin):
+        def add_jars(tables):
+            tables['rapids_accelerator_jar_and_cudf_jar'] = pd.DataFrame({'Rapids4Spark jars': [
+                '/jars/cudf-25.08.0-cuda12.jar', f'/jars/com.nvidia_{plugin}.jar',
+                'cudf-spark-private_2.13-26.10.0.jar', 'cudf-spark-jni-26.10.0.jar',
+                'rapids-4-spark-benchmarks_2.12-0.4.0.jar',
+            ]})
+
+        toc = pd.DataFrame(_write_app(str(tmp_path), 'app-1', 'absent', edit=add_jars))
+        app = default.load_csv_files(toc, 'app-1', None, None, None)['app_tbl'].iloc[0]
+        assert app['rapids4sparkVersion'] == plugin
+        assert app['cudfVersion'] == 'cudf-25.08.0-cuda12'
+        assert app['bmRunnerVersion'] == 'rapids-4-spark-benchmarks_2.12-0.4.0'
+
     def test_data_source_columns_match_core_report(self):
         # guards against an upstream rename/removal of a column the featurizer aggregates
         # (appId is added by the featurizer, it is not a data_source_information column)

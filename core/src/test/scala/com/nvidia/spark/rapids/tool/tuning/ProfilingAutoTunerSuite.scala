@@ -1503,9 +1503,18 @@ class ProfilingAutoTunerSuite extends ProfilingAutoTunerSuiteBase {
           |""".stripMargin
     // scalastyle:on line.size.limit
     val rapidsJarsArr = Seq("rapids-4-spark_2.12-23.06.0-SNAPSHOT.jar",
-      "rapids-4-spark_2.12-23.02.1.jar")
+      "cudf-spark_2.13-23.02.1.jar")
     val autoTunerOutput = generateRecommendationsForRapidsJars(rapidsJarsArr)
     compareOutput(expectedResults, autoTunerOutput)
+  }
+
+  test("only the plugin contributes a version when dependencies are present") {
+    val jars = Seq("/ivy/com.nvidia_cudf-spark_2.12-26.10.1-SNAPSHOT-cuda12-arm64.jar",
+      "cudf-spark-private_2.12-26.10.1.jar", "cudf-spark-jni-26.10.1.jar",
+      "rapids-4-spark-private_2.12-25.08.0.jar", "spark-rapids-jni-25.08.0.jar",
+      "cudf-spark-tools_2.12-26.10.1.jar", "/cudf-spark_2.12-26.10.1/other.jar")
+    val versions = jars.flatMap(autoTunerHelper.pluginJarRegEx.findAllMatchIn(_).map(_.group(1)))
+    assert(versions == Seq("26.10.1"))
   }
 
   test("Outdated cuDF plugin jar triggers a release comment") {

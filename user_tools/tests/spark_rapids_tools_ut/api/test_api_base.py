@@ -108,6 +108,35 @@ class APITestBase(unittest.TestCase):
             f.write(content)
 
 
+class ProfilerAPITestBase(unittest.TestCase):
+    """Create standalone and wrapper profiler outputs for the same sample app."""
+
+    sample_app_id = 'application_1234567890_0001'
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp_dir)
+        self.prof_output = self.create_profiler_output(self.temp_dir)
+        self.prof_wrapper_output = os.path.join(self.temp_dir, 'prof_20260422010101_deadbeef')
+        self.prof_wrapper_core_output = self.create_profiler_output(self.prof_wrapper_output)
+
+    def create_profiler_output(self, parent: str) -> str:
+        """Create a profiler core directory with the status file used for app discovery."""
+        core_output = os.path.join(parent, 'rapids_4_spark_profile')
+        os.makedirs(core_output)
+        with open(os.path.join(core_output, 'profiling_status.csv'), 'w', encoding='utf-8') as fh:
+            fh.write('Event Log,Status,App ID,Attempt ID,App Name,Description\n')
+            fh.write(f'/path/to/eventlog,SUCCESS,{self.sample_app_id},0,ProfTest,ok\n')
+        return core_output
+
+    def write_app_artifact(self, core_output: str, relative_path: str, content: str):
+        """Write an artifact relative to the sample application's profiler directory."""
+        path = os.path.join(core_output, self.sample_app_id, relative_path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(content)
+
+
 class TuningAPITestBase(APITestBase):
     """
     Base class for API tests with tuning-specific setup.

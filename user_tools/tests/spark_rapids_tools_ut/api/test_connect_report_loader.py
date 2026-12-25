@@ -14,42 +14,12 @@
 
 """Smoke tests for Connect report discovery through YAML catalogs."""
 
-import os
-import shutil
-import tempfile
-import unittest
-
 from spark_rapids_tools.api_v1 import ProfCore, QualCore
+from .test_api_base import APITestBase, ProfilerAPITestBase
 
 
-class TestConnectReportLoader(unittest.TestCase):
-    """Verifies connectReport is discoverable from prof/qual result handlers."""
-
-    sample_app_id = 'application_1234567890_0001'
-
-    def setUp(self):
-        self.temp_dir = tempfile.mkdtemp()
-        self.prof_output = os.path.join(self.temp_dir, 'rapids_4_spark_profile')
-        self.qual_output = os.path.join(self.temp_dir, 'qual_core_output')
-        os.makedirs(self.prof_output, exist_ok=True)
-        os.makedirs(self.qual_output, exist_ok=True)
-        self._write_prof_status()
-        self._write_qual_status()
-
-    def tearDown(self):
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def _write_prof_status(self):
-        status_csv = os.path.join(self.prof_output, 'profiling_status.csv')
-        with open(status_csv, 'w', encoding='utf-8') as fh:
-            fh.write('Event Log,Status,App ID,Attempt ID,App Name,Description\n')
-            fh.write(f'/path/to/eventlog,SUCCESS,{self.sample_app_id},0,ProfTest,ok\n')
-
-    def _write_qual_status(self):
-        status_csv = os.path.join(self.qual_output, 'status.csv')
-        with open(status_csv, 'w', encoding='utf-8') as fh:
-            fh.write('Event Log,Status,App ID,Attempt ID,App Name,Description\n')
-            fh.write(f'/path/to/eventlog,SUCCESS,{self.sample_app_id},0,QualTest,ok\n')
+class TestConnectReportLoader(ProfilerAPITestBase):
+    """Verifies connectReport is discoverable from profiler results."""
 
     def test_prof_core_registers_connect_tables(self):
         handler = ProfCore(self.prof_output).handler
@@ -62,8 +32,12 @@ class TestConnectReportLoader(unittest.TestCase):
         self.assertIsNotNone(reader)
         self.assertEqual(reader.report_id, 'connectReport')
 
+
+class TestQualConnectReportLoader(APITestBase):
+    """Verifies connectReport is discoverable from qualification results."""
+
     def test_qual_core_registers_connect_tables_under_raw_metrics(self):
-        handler = QualCore(self.qual_output).handler
+        handler = QualCore(self.core_output).handler
 
         for label in ('connectSessions', 'connectOperations', 'connectStatements'):
             self.assertIn(label, handler.tbl_reader_map)

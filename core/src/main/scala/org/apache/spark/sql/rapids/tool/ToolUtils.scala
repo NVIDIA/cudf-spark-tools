@@ -46,14 +46,18 @@ object ToolUtils extends ToolsLogging {
   // Spark may report a bare file name, a path or an Ivy artifact prefixed by the group ID.
   private val jarPathPrefix = """(?:.*[/\\])?(?:com\.nvidia_)?"""
   val RAPIDS_PLUGIN_JAR_PREFIX = jarPathPrefix + "(?:rapids-4-spark|cudf-spark)"
+  private val pluginJarSuffix = """_\d\.\d+-[^/\\]+\.jar"""
+  private val mainPluginJar = (RAPIDS_PLUGIN_JAR_PREFIX + pluginJarSuffix).r
 
   // Report the plugin and related jars. Only the main artifact supplies the plugin version.
   val RAPIDS_JAR_REGEX: Regex =
-    (RAPIDS_PLUGIN_JAR_PREFIX + """(?:-private|-benchmarks|-sql)?_\d\.\d+-[^/\\]+\.jar""" +
+    (RAPIDS_PLUGIN_JAR_PREFIX + "(?:-private|-benchmarks|-sql)?" + pluginJarSuffix +
       "|" + jarPathPrefix + """(?:spark-rapids-jni|cudf-spark-jni)-[^/\\]+\.jar""" +
       """|.*cuda\d+[^/\\]*\.jar""").r
 
   def isRapidsJar(path: String): Boolean = RAPIDS_JAR_REGEX.pattern.matcher(path).matches()
+
+  def isRapidsPluginJar(path: String): Boolean = mainPluginJar.pattern.matcher(path).matches()
 
   // Add more entries to this lookup table as necessary.
   // There is no need to list all supported versions.

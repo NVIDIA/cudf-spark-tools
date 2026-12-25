@@ -20,6 +20,7 @@ import scala.collection.mutable.{AbstractSet, ArrayBuffer, HashMap, LinkedHashSe
 
 import com.nvidia.spark.rapids.tool.analysis.util.IOAccumDiagnosticMetrics._
 import com.nvidia.spark.rapids.tool.analysis.util.StageAccumDiagnosticMetrics._
+import com.nvidia.spark.rapids.tool.planparser.NoopWriteExecParser
 import com.nvidia.spark.rapids.tool.profiling.{AccumProfileResults, IODiagnosticResult, ShuffleStageInputAnalysis, SQLAccumProfileResults, SQLMetricInfoCase, SQLStageInfoProfileResult, UnsupportedSQLPlan, WholeStageCodeGenResults}
 
 import org.apache.spark.sql.rapids.tool.{AppBase, RDDCheckHelper}
@@ -200,7 +201,8 @@ class AppSQLPlanAnalyzer(app: AppBase)
       visitor.sqlDataSources += nodeV2Reads.get
     }
 
-    val nodeIsDsOrRDD = RDDCheckHelper.isDatasetOrRDDPlan(node.name, node.desc).isRDD
+    val nodeIsDsOrRDD = !NoopWriteExecParser.accepts(node, app) &&
+      RDDCheckHelper.isDatasetOrRDDPlan(node.name, node.desc).isRDD
     if (nodeIsDsOrRDD) {
       // we want to report every node that is an RDD
       val thisPlan = UnsupportedSQLPlan(visitor.sqlPIGEntry.id, node.id, node.name, node.desc,

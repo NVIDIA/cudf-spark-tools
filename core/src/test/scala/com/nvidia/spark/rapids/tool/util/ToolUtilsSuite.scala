@@ -34,6 +34,26 @@ import org.apache.spark.sql.rapids.tool.{InvalidMemoryUnitFormatException, ToolU
 import org.apache.spark.sql.rapids.tool.util._
 
 class ToolUtilsSuite extends AnyFunSuite with Logging {
+  test("recognize plugin jars and dependencies under both artifact names") {
+    val legacy = "file:/jars/rapids-4-spark_2.12-25.08.0.jar"
+    val renamed = """C:\jars\cudf-spark_2.13-26.10.0.jar"""
+    val distributed = Seq(
+      "/ivy/com.nvidia_cudf-spark_2.12-26.10.0-SNAPSHOT-cuda12-arm64.jar",
+      "rapids-4-spark-private_2.12-25.08.0.jar",
+      "cudf-spark-private_2.13-26.10.0.jar",
+      "spark-rapids-jni-25.08.0.jar",
+      "cudf-spark-jni-26.10.0.jar",
+      "rapids-4-spark-benchmarks_2.12-0.4.0-SNAPSHOT-jar-with-dependencies.jar",
+      "cudf-0.19.2-cuda11.jar")
+    val unrelated = Seq("cudf-spark-tools_2.13-26.10.0.jar",
+      "rapids-4-spark-tools_2.12-25.08.0.jar", "/cudf-spark_2.13-26.10.0/other.jar")
+    val props = Map("spark.yarn.dist.jars" -> (distributed ++ unrelated).mkString(", "),
+      "spark.executor.extraClassPath" -> s"$legacy:/other.jar",
+      "spark.driver.extraClassPath" -> s"$renamed;other.jar",
+      "other.property" -> "cudf-spark_2.12-26.12.0.jar")
+    ToolUtils.extractRAPIDSJarsFromProps(props) shouldBe (distributed.toSet + legacy + renamed)
+  }
+
   test("Hadoop Configuration should load system properties") {
     // Tests that Hadoop configurations can load the system property passed to the
     // command line. i.e., "-Drapids.tools.hadoop.property.key=value"

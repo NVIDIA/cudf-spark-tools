@@ -42,13 +42,22 @@ object ToolUtils extends ToolsLogging {
     "spark.executor.extraClassPath",
     "spark.yarn.dist.jars",
     "spark.repl.local.jars")
-  // matches file paths or names of JAR files related to the cuDF plugin, cuDF, or CUDA:
-  // - .*rapids-4-spark.*\.jar: Matches any JAR file whose name contains rapids-4-spark.
-  // - .*cuda[0-9]+.*\.jar: Matches any JAR file whose name contains cuda followed by one or more
-  //   digits.
-  // Examples: rapids-4-spark_2.12-25.08.0.jar; rapids-4-spark_2.12-25.08.0-cuda12-arm64.jar
+
+  // Spark may report a bare file name, a path or an Ivy artifact prefixed by the group ID.
+  private val jarPathPrefix = """(?:.*[/\\])?(?:com\.nvidia_)?"""
+  val RAPIDS_PLUGIN_JAR_PREFIX = jarPathPrefix + "(?:rapids-4-spark|cudf-spark)"
+  private val pluginJarSuffix = """_\d\.\d+-[^/\\]+\.jar"""
+  private val mainPluginJar = (RAPIDS_PLUGIN_JAR_PREFIX + pluginJarSuffix).r
+
+  // Report the plugin and related jars. Only the main artifact supplies the plugin version.
   val RAPIDS_JAR_REGEX: Regex =
-    "(.*rapids-4-spark.*\\.jar)|(.*cuda[0-9]+.*\\.jar)".r
+    (RAPIDS_PLUGIN_JAR_PREFIX + "(?:-private|-benchmarks|-sql)?" + pluginJarSuffix +
+      "|" + jarPathPrefix + """(?:spark-rapids-jni|cudf-spark-jni)-[^/\\]+\.jar""" +
+      """|.*cuda\d+[^/\\]*\.jar""").r
+
+  def isRapidsJar(path: String): Boolean = RAPIDS_JAR_REGEX.pattern.matcher(path).matches()
+
+  def isRapidsPluginJar(path: String): Boolean = mainPluginJar.pattern.matcher(path).matches()
 
   // Add more entries to this lookup table as necessary.
   // There is no need to list all supported versions.
@@ -250,10 +259,10 @@ object ToolUtils extends ToolsLogging {
    * @return set of unique file paths that matches cuDF plugin jars patterns.
    */
   def extractRAPIDSJarsFromProps(properties: collection.Map[String, String]): Set[String] = {
-    properties.filterKeys(POSSIBLE_JARS_PROPERTIES.contains(_)).collect {
-      case (_, pVal) if pVal.matches(RAPIDS_JAR_REGEX.regex) =>
-        pVal.split(",").filter(_.matches(RAPIDS_JAR_REGEX.regex))
-    }.flatten.toSet
+    // extraClassPath can use path separators. Keep colons in URIs and drive letters intact.
+    properties.iterator.collect {
+      case (key, value) if POSSIBLE_JARS_PROPERTIES.contains(key) => value
+    }.flatMap(_.split(""",|(?<=\.jar)[:;]""")).map(_.trim).filter(isRapidsJar).toSet
   }
 }
 

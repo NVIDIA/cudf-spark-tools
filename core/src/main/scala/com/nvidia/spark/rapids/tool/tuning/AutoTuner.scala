@@ -2442,9 +2442,9 @@ abstract class AutoTuner(
 
   /**
    * Check the class path entries with the following rules:
-   * 1- If ".*rapids-4-spark.*jar" is missing then add a comment that the latest jar should be
+   * 1- If the plugin jar is missing then add a comment that the latest jar should be
    *    included in the classpath unless it is part of the spark
-   * 2- If there are more than 1 entry for ".*rapids-4-spark.*jar", then add a comment that
+   * 2- If there are multiple plugin jars, then add a comment that
    *    there should be only 1 jar in the class path.
    * 3- If there are cudf jars, ignore that for now.
    * 4- If the plugin jar's release month is at least two months old, recommend checking the
@@ -3431,8 +3431,9 @@ trait AutoTunerHelper extends ToolsLogging {
       }
     }
   }
-  // the plugin jar is in the form of rapids-4-spark_scala_binary-(version)-*.jar
-  lazy val pluginJarRegEx: Regex = "rapids-4-spark_\\d\\.\\d+-(\\d{2}\\.\\d{2}\\.\\d+).*\\.jar".r
+  // Keep the release in group 1 for both plugin names, including snapshots and CUDA classifiers.
+  lazy val pluginJarRegEx: Regex = ("^" + ToolUtils.RAPIDS_PLUGIN_JAR_PREFIX +
+    """_\d\.\d+-(\d{2}\.\d{2}\.\d+)[^/\\]*\.jar$""").r
 
   /**
    * Returns whether a plugin version's release month is at least two months before the current

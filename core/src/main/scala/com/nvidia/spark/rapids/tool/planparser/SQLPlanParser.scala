@@ -161,18 +161,15 @@ case class ExecInfo(
   }
 
   def getOpAction: OpActions.OpAction = {
-    // shouldRemove is checked first because sometimes an exec could have both flag set to true,
-    // but then we care about having the "NoPerf" part
-    if (isSupported) {
+    // Removed execs do not contribute to speedups, even when the plugin supports them.
+    if (shouldRemove) {
+      OpActions.IgnoreNoPerf
+    } else if (isSupported) {
       OpActions.NONE
+    } else if (shouldIgnore) {
+      OpActions.IgnorePerf
     } else {
-      if (shouldRemove) {
-        OpActions.IgnoreNoPerf
-      } else if (shouldIgnore) {
-        OpActions.IgnorePerf
-      } else {
-        OpActions.Triage
-      }
+      OpActions.Triage
     }
   }
 

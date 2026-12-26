@@ -22,6 +22,7 @@ eventsTable:
   stageSubmitted: SparkListenerStageSubmitted
   stageCompleted: SparkListenerStageCompleted
   taskStart: SparkListenerTaskStart
+  speculativeTaskSubmitted: org.apache.spark.scheduler.SparkListenerSpeculativeTaskSubmitted
   taskGettingResult: SparkListenerTaskGettingResult
   taskEnd: SparkListenerTaskEnd
   jobStart: SparkListenerJobStart
@@ -75,10 +76,9 @@ toolsConfig:
   - className: QualificationAppInfo
     supportedEvents:
       - taskEnd
-      # currently we do not use the taskStart event. It is kept here for future use.
-      # - taskStart
-      # currently we do not use the taskGettingResult event. It is kept here for future use.
-      # - taskGettingResult
+      - taskStart
+      - speculativeTaskSubmitted
+      - taskGettingResult
       - sqlDriverAccumUpdate
       - stageSubmitted
       - stageCompleted
@@ -86,8 +86,7 @@ toolsConfig:
       - sqlExecutionEnd
       - sqlAQEUpdates
       - sqlAQEMetricUpdates
-      # currently we do not use the metricsUpdate event. It is kept here for future use.
-      # - metricsUpdate
+      - metricsUpdate
       - blockManagerAdded
       - blockManagerRemoved
       - jobStart
@@ -117,10 +116,9 @@ toolsConfig:
   - className: ApplicationInfo
     supportedEvents:
       - taskEnd
-      # currently we do not use the taskStart event. It is kept here for future use.
-      # - taskStart
-      # currently we do not use the taskGettingResult event. It is kept here for future use.
-      # - taskGettingResult
+      - taskStart
+      - speculativeTaskSubmitted
+      - taskGettingResult
       - sqlDriverAccumUpdate
       - stageSubmitted
       - stageCompleted
@@ -128,8 +126,7 @@ toolsConfig:
       - sqlExecutionEnd
       - sqlAQEUpdates
       - sqlAQEMetricUpdates
-      # currently we do not use the metricsUpdate event. It is kept here for future use.
-      # - metricsUpdate
+      - metricsUpdate
       - blockManagerAdded
       - blockManagerRemoved
       - jobStart

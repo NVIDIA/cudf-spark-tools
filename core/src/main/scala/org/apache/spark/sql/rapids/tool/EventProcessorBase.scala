@@ -57,6 +57,10 @@ abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener wi
       case _: SparkListenerExecutorRemoved =>
         doSparkListenerExecutorRemoved(app,
           event.asInstanceOf[SparkListenerExecutorRemoved])
+      case update: SparkListenerExecutorMetricsUpdate =>
+        onExecutorMetricsUpdate(update)
+      case submitted: SparkListenerSpeculativeTaskSubmitted =>
+        onSpeculativeTaskSubmitted(submitted)
       case _: SparkListenerTaskStart =>
         doSparkListenerTaskStart(app,
           event.asInstanceOf[SparkListenerTaskStart])
@@ -403,7 +407,9 @@ abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener wi
 
   def doSparkListenerTaskStart(
       app: T,
-      event: SparkListenerTaskStart): Unit = {}
+      event: SparkListenerTaskStart): Unit = {
+    app.taskManager.running.start(event)
+  }
 
   override def onTaskStart(taskStart: SparkListenerTaskStart): Unit = {
     doSparkListenerTaskStart(app, taskStart)
@@ -569,7 +575,24 @@ abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener wi
 
   def doSparkListenerTaskGettingResult(
       app: T,
-      event: SparkListenerTaskGettingResult): Unit = {}
+      event: SparkListenerTaskGettingResult): Unit = {
+    app.taskManager.running.gettingResult(event.taskInfo)
+  }
+
+  override def onExecutorMetricsUpdate(event: SparkListenerExecutorMetricsUpdate): Unit = {
+    app.taskManager.running.update(event)
+    // Executor peaks belong to a stage attempt, never to every task on the executor.
+    event.executorUpdates.foreach { case ((stageId, attemptId), metrics) =>
+      if (stageId >= 0) {
+        app.stageExecutorMetricsManager.addPythonVMemory(stageId, attemptId, event.execId,
+          metrics.getMetricValue("ProcessTreePythonVMemory"))
+      }
+    }
+  }
+
+  override def onSpeculativeTaskSubmitted(event: SparkListenerSpeculativeTaskSubmitted): Unit = {
+    app.taskManager.running.noteSpeculation(event.stageId, event.stageAttemptId)
+  }
 
   override def onTaskGettingResult(taskGettingResult: SparkListenerTaskGettingResult): Unit = {
     doSparkListenerTaskGettingResult(app, taskGettingResult)

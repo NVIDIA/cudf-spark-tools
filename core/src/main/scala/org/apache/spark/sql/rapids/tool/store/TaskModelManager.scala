@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -34,6 +34,8 @@ import org.apache.spark.sql.rapids.tool.annotation.Since
  */
 @Since("24.04.1")
 class TaskModelManager {
+  val running = new RunningTaskStore()
+
   // A nested HashMap to map between ((Int: stageId, Int: attemptId) -> ArrayBuffer[TaskModel]).
   // We keep track of the attemptId to allow improvement down the road if we decide to handle
   // different Attempts.
@@ -52,6 +54,7 @@ class TaskModelManager {
   // Given a Spark taskEnd event, create a new Task and add it to the Map.
   def addTaskFromEvent(event: SparkListenerTaskEnd): Unit = {
     val taskModel = TaskModel(event)
+    running.finish(event.taskInfo.taskId)
     val stageAttempts =
       stageAttemptToTasks.getOrElseUpdate(event.stageId, SortedMap[Int, ArrayBuffer[TaskModel]]())
     val attemptToTasks =

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,7 +17,7 @@
 package com.nvidia.spark.rapids.tool.views
 
 import com.nvidia.spark.rapids.tool.analysis.{ProfAppIndexMapperTrait, QualAppIndexMapperTrait}
-import com.nvidia.spark.rapids.tool.profiling.{BlockManagerRemovedProfileResult, ExecutorInfoProfileResult, ExecutorsRemovedProfileResult}
+import com.nvidia.spark.rapids.tool.profiling.{BlockManagerRemovedProfileResult, ExecutorInfoProfileResult, ExecutorMetricsProfileResult, ExecutorsRemovedProfileResult}
 
 import org.apache.spark.resource.ResourceProfile
 import org.apache.spark.sql.rapids.tool.AppBase
@@ -53,6 +53,14 @@ trait AppExecutorViewTrait extends ViewableTrait[ExecutorInfoProfileResult] {
 
   override def sortView(rows: Seq[ExecutorInfoProfileResult]): Seq[ExecutorInfoProfileResult] = {
     rows.sortBy(cols => cols.resourceProfileId)
+  }
+}
+
+object ExecutorMetricsView {
+  val label = "Executor Metrics"
+
+  def rows(app: AppBase): Seq[ExecutorMetricsProfileResult] = {
+    app.executorsWithMetrics.toSeq.sortBy(_.executorId).map(ExecutorMetricsProfileResult(_))
   }
 }
 

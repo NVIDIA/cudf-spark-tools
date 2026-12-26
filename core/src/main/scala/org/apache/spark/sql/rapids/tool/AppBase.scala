@@ -248,9 +248,30 @@ abstract class AppBase(
     }
   }
 
-  def getOrCreateExecutor(executorId: String, addTime: Long): ExecutorInfoClass = {
+  // Partial logs can contain task ends without the corresponding executor registration.
+  // Keep those samples out of the executor map used for cluster sizing.
+  private val unregisteredExecutors = new HashMap[String, ExecutorInfoClass]()
+
+  def executorForTask(executorId: String, host: String): ExecutorInfoClass = {
+    executorIdToInfo.getOrElse(executorId, unregisteredExecutors.getOrElseUpdate(executorId, {
+      val exec = new ExecutorInfoClass(executorId, 0L)
+      exec.host = host
+      exec
+    }))
+  }
+
+  def executorsWithMetrics: Iterable[ExecutorInfoClass] = {
+    executorIdToInfo.values ++ unregisteredExecutors.values
+  }
+
+  def getOrCreateExecutor(executorId: String, eventTime: Long): ExecutorInfoClass = {
     executorIdToInfo.getOrElseUpdate(executorId, {
-      new ExecutorInfoClass(executorId, addTime)
+      unregisteredExecutors.remove(executorId) match {
+        case Some(exec) =>
+          exec.addTime = eventTime
+          exec
+        case None => new ExecutorInfoClass(executorId, eventTime)
+      }
     })
   }
 

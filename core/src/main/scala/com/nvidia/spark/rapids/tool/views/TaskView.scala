@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,10 +17,16 @@
 package com.nvidia.spark.rapids.tool.views
 
 import com.nvidia.spark.rapids.tool.analysis.{ProfAppIndexMapperTrait, QualAppIndexMapperTrait}
-import com.nvidia.spark.rapids.tool.profiling.FailedTaskProfileResults
+import com.nvidia.spark.rapids.tool.profiling.{FailedTaskProfileResults, ProfileOutputWriter, TaskProfileResult}
 
 import org.apache.spark.sql.rapids.tool.AppBase
 
+object TaskView {
+  def writeCSV(writer: ProfileOutputWriter, app: AppBase): Unit = {
+    val rows = app.taskManager.taskIterator.map(TaskProfileResult(_))
+    ProfileOutputWriter.writeCSVRows("Tasks", rows, writer.outputDir)
+  }
+}
 
 trait AppFailedTaskViewTrait extends ViewableTrait[FailedTaskProfileResults] {
   override def getLabel: String = "Failed Tasks"

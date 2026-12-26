@@ -97,6 +97,7 @@ object QualRawReportGenerator extends ToolsLogging {
       pWriter.writeCSVTable(QualDataSourceView.getLabel, dataSourceInfo)
       pWriter.writeTable(QualExecutorView.getLabel, QualExecutorView.getRawView(Seq(app)))
       pWriter.writeCSVTable(QualAppJobView.getLabel, QualAppJobView.getRawView(Seq(app)))
+      TaskView.writeCSV(pWriter, app)
       pWriter.writeCSVTable(QualStageMetricView.getLabel,
         QualStageMetricView.getRawViewFromSqlProcessor(sqlPlanAnalyzer))
       pWriter.writeTable(RapidsQualPropertiesView.getLabel,

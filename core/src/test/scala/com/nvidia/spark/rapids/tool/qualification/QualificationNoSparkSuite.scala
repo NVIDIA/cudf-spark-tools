@@ -424,6 +424,23 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
       .build()
   }
 
+  test("reused stages prefer direct mappings and the largest duration within each rank") {
+    val app = createAppFromEventlog(qualEventLog("rdd_only_eventlog"))
+    val stage = app.stagesForReport(Seq.empty).head
+    val direct = stage.copy(estimated = false, unsupportedTaskDur = 50L)
+    val estimated = stage.copy(estimated = true, unsupportedTaskDur = 150L)
+    val largerDirect = direct.copy(unsupportedTaskDur = 100L)
+    val largerEstimate = estimated.copy(unsupportedTaskDur = 200L)
+
+    for ((rows, expected) <- Seq(
+        Seq(direct, estimated) -> direct,
+        Seq(direct, largerDirect, largerEstimate) -> largerDirect,
+        Seq(estimated, largerEstimate) -> largerEstimate)) {
+      app.stagesForReport(rows) shouldBe Seq(expected)
+      app.stagesForReport(rows.reverse) shouldBe Seq(expected)
+    }
+  }
+
   test("eventlog with rdd only jobs") {
     val logFiles = Array(qualEventLog("rdd_only_eventlog"))
     QToolTestCtxtBuilder(eventlogs = logFiles)
@@ -442,6 +459,19 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
         QToolOutFileCheckerImpl("Per-SQL table should have 0 rows")
           .withTableLabel("perSqlCSVReport")
           .withExpectedRows("No rows", 0))
+      .withChecker(
+        QToolOutFileCheckerImpl("Report the RDD stage without attributing its time to SQL")
+          .withTableLabel("stagesCSVReport")
+          .withContentVisitor("use the actual task duration", csvF => {
+            csvF.getColumn("Stage ID") shouldBe Seq("0")
+            csvF.getColumn("Stage Task Duration") shouldBe Seq("232")
+            csvF.getColumn("Stage Estimated") shouldBe Seq("true")
+          }))
+      .withChecker(
+        QToolOutFileCheckerImpl("RDD stages have no SQL wall-clock time")
+          .withContentVisitor("keep the SQL duration sum separate", csvF => {
+            csvF.getColumn("SQL Stage Durations Sum") shouldBe Seq("0")
+          }))
       .build()
   }
 

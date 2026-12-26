@@ -2178,6 +2178,7 @@ abstract class AutoTuner(
     // Recommend shuffle partitions here.
     // Note that this may get overridden if AQE is enabled.
     recommendShufflePartitions()
+    recommendIcebergCatalogCache()
     recommendCacheSerializer()
     recommendKryoSerializerSetting()
     recommendGCProperty()
@@ -2185,6 +2186,27 @@ abstract class AutoTuner(
       recommendClassPathEntries()
     }
     recommendSystemProperties()
+  }
+
+  private def recommendIcebergCatalogCache(): Unit = {
+    val expirationMs = 600000L
+    val Catalog = """spark\.sql\.catalog\.[^.]+""".r
+    val icebergCatalogs = Set("org.apache.iceberg.spark.SparkCatalog",
+      "org.apache.iceberg.spark.SparkSessionCatalog")
+    // A session can use Iceberg alongside other catalogs. Match the registration itself.
+    getAllSourceProperties.foreach {
+      case (key @ Catalog(), impl) if icebergCatalogs.contains(impl) =>
+        val interval = s"$key.cache.expiration-interval-ms"
+        val enabled = getPropertyValue(s"$key.cache-enabled").forall(_.equalsIgnoreCase("true"))
+        // Respect disabled caching (0), no expiration (-1) and longer intervals.
+        val increase = getPropertyValue(interval).forall { value =>
+          Try(value.toLong).toOption.exists(ms => ms > 0 && ms < expirationMs)
+        }
+        if (enabled && increase) {
+          appendRecommendation(interval, expirationMs)
+        }
+      case _ =>
+    }
   }
 
   private def recommendCacheSerializer(): Unit = {

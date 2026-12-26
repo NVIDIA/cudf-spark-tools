@@ -375,7 +375,8 @@ object ExecHelper {
   // Start definitions of blank execs supported by the plugin
   val EX_NAME_WRITE_FILES: String = "WriteFiles"
   val LIST_OF_SUPPORTED_BLANK_EXECS: Set[String] = Set(
-    EX_NAME_WRITE_FILES
+    EX_NAME_WRITE_FILES,
+    "OutputAdapter" // EMR can replace this with GpuOutputAdapter.
   )
 
   ///////////////////////////////////////////

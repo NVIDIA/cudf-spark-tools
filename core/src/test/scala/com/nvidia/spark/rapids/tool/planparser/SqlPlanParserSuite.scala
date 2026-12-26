@@ -1565,6 +1565,16 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
     expressions should ===(expected)
   }
 
+  test("EMR OutputAdapter is supported as a regular exec") {
+    val node = ToolsPlanGraph.constructGraphNode(1, "OutputAdapter", "OutputAdapter", Seq.empty)
+    SupportedBlankExec.accepts(node.name) shouldBe true
+    SupportedBlankExec.accepts("UnknownOutputAdapter") shouldBe false
+    val exec = SupportedBlankExec.createExecParser(node, new PluginTypeChecker(), 2).parse
+    exec.exec shouldEqual "OutputAdapter"
+    exec.opType shouldEqual OpTypes.Exec
+    exec.isSupported shouldBe true
+  }
+
   test("SortMergeJoin with arguments should be marked as supported: issue-751") {
     val node = ToolsPlanGraph.constructGraphNode(
       1,

@@ -21,7 +21,7 @@ import java.util
 import scala.beans.BeanProperty
 import scala.jdk.CollectionConverters._
 
-import com.nvidia.spark.rapids.tool.NodeInstanceMapKey
+import com.nvidia.spark.rapids.tool.{GpuDevice, NodeInstanceMapKey}
 import com.nvidia.spark.rapids.tool.tuning.config.TuningEntryDefinition
 
 import org.apache.spark.sql.rapids.tool.util.ValidatableProperties
@@ -60,15 +60,28 @@ class WorkerInfo (
   }
 
   override def validate(): Unit = {
-    if (!isEmpty && isCspInfo && isOnpremInfo) {
+    if (gpu == null) {
+      gpu = new GpuWorkerProps()
+    }
+    if (isCspInfo && isOnpremInfo) {
       throw new IllegalArgumentException(
         "Both instance type and OnPrem resource values are provided. Please specify either one")
     }
-    if (isOnpremInfo && gpu.isEmpty) {
-      throw new IllegalArgumentException("GPU information is required for OnPrem " +
-        "target cluster configuration.")
-    }
     gpu.validate()
+    if (isOnpremInfo) {
+      require(gpu.count >= 0, "Target worker gpu.count must not be negative.")
+      if (gpu.count == 0) {
+        gpu.count = 1
+      }
+      gpu.explicitCapacity.foreach { spec =>
+        require(RuntimeConfigParser.parsePositiveBytes(spec.rawValue).isDefined,
+          s"Invalid target worker gpu.memory '${spec.rawValue}'. Expected a positive byte size.")
+      }
+    } else if (gpu.specifiedName.isDefined && gpu.device.isEmpty) {
+      val supportedGpus = GpuDevice.deviceMap.keys.toSeq.sorted.mkString(", ")
+      throw new IllegalArgumentException(
+        s"Unsupported GPU type provided: ${gpu.getName}. Supported GPU types: $supportedGpus")
+    }
     if (cpuCores > 0 && gpu.count > cpuCores) {
       throw new IllegalArgumentException(
         s"Target worker has $cpuCores CPU core(s) for ${gpu.count} GPU(s); " +

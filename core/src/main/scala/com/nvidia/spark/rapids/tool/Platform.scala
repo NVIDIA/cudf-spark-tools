@@ -357,13 +357,7 @@ abstract class Platform(var gpuDevice: Option[GpuDevice],
           case None =>
             // Try OnPrem-style (cpuCores/memoryGB/GPU)
             if (workerInfo.isOnpremInfo) {
-              workerInfo.getGpu.device.map { gpuDevice =>
-                InstanceInfo.createDefaultInstance(
-                  cores = workerInfo.cpuCores,
-                  memoryMB = workerInfo.memoryGB * 1024L,
-                  numGpus = workerInfo.getGpu.count,
-                  gpuDevice = gpuDevice)
-              }
+              Some(onPremInstance(workerInfo))
             } else {
               // Neither instanceType nor OnPrem-style provided, use default
               getDefaultInstance
@@ -373,6 +367,16 @@ abstract class Platform(var gpuDevice: Option[GpuDevice],
         // No workerInfo provided, use default
         getDefaultInstance
     }
+  }
+
+  protected final def onPremInstance(worker: WorkerInfo): InstanceInfo = {
+    val gpu = worker.getGpu
+    if (gpu.device.isEmpty && gpu.specifiedName.isDefined && gpu.explicitCapacity.isDefined) {
+      logWarning(s"Unknown target GPU '${gpu.getName}'. Using explicit gpu.memory '${gpu.memory}'.")
+    }
+    // Legacy tuning needs a device. Footprint sizing resolves capacity from the target directly.
+    InstanceInfo.createDefaultInstance(worker.cpuCores, worker.memoryGB * 1024L,
+      gpu.count, gpu.device.getOrElse(defaultGpuDevice))
   }
 
   // It's not ideal to use vars here but to minimize changes and
@@ -402,17 +406,34 @@ abstract class Platform(var gpuDevice: Option[GpuDevice],
    * The value is unvalidated and must not be interpreted as free memory or an RMM pool size.
    */
   private[tool] final def recommendedTargetGpuDeviceMemoryCapacitySpec:
-      TargetGpuDeviceMemoryCapacitySpec = {
-    val explicitTargetMemory = targetCluster.flatMap { cluster =>
-      InstanceInfo.explicitTargetGpuDeviceMemoryCapacitySpec(
-        Option(cluster.getWorkerInfo.getGpu.getMemory))
+      Either[String, TargetGpuDeviceMemoryCapacitySpec] = {
+    val worker = getTargetWorkerInfo
+    val explicit = worker.flatMap(_.getGpu.explicitCapacity)
+    val onPremGpu = worker.filter(_.isOnpremInfo).map(_.getGpu)
+    // A synthesized OnPrem worker can carry the platform default device. Its capacity is
+    // not evidence about the actual target device.
+    val catalogDevice = onPremGpu match {
+      case Some(gpu) => gpu.device
+      case None if isPlatformCSP => recommendedWorkerNode.map(_.gpuDevice)
+      case None => gpuDevice
     }
-    explicitTargetMemory.orElse(recommendedWorkerNode.map { worker =>
-      TargetGpuDeviceMemoryCapacitySpec(
-        worker.gpuDevice.getMemory, TargetGpuCapacitySource.DeviceCatalog)
-    }).getOrElse {
-      TargetGpuDeviceMemoryCapacitySpec(
-        defaultGpuDevice.getMemory, TargetGpuCapacitySource.DeviceCatalog)
+    explicit.orElse(catalogDevice.map { device =>
+      TargetGpuDeviceMemoryCapacitySpec(device.getMemory, TargetGpuCapacitySource.DeviceCatalog)
+    }).toRight {
+      onPremGpu.flatMap(_.specifiedName) match {
+        case Some(name) =>
+          val supported = GpuDevice.deviceMap.keys.toSeq.sorted.mkString(", ")
+          s"unknown target GPU '$name'. Set gpu.memory or use a supported GPU name ($supported)"
+        case None => "set gpu.memory or provide a supported GPU name in the target worker"
+      }
+    }
+  }
+
+  private def recommendedGpuName(worker: InstanceInfo): String = {
+    getTargetWorkerInfo.filter(_.isOnpremInfo).map(_.getGpu) match {
+      case Some(gpu) if gpu.device.isEmpty => gpu.specifiedName.getOrElse("Not specified")
+      case None if !isPlatformCSP && gpuDevice.isEmpty => "Not specified"
+      case _ => getPlatformGpuDeviceName(worker.gpuDevice)
     }
   }
 
@@ -829,7 +850,7 @@ abstract class Platform(var gpuDevice: Option[GpuDevice],
               numWorkerNodes = numWorkerNodes,
               numGpusPerNode = _recommendedWorkerNode.numGpus,
               numExecutors = recommendedNumExecutors,
-              gpuDevice = getPlatformGpuDeviceName(_recommendedWorkerNode.gpuDevice),
+              gpuDevice = recommendedGpuName(_recommendedWorkerNode),
               dynamicAllocationEnabled = dynamicAllocSettings.enabled,
               dynamicAllocationMaxExecutors = dynamicAllocSettings.max,
               dynamicAllocationMinExecutors = dynamicAllocSettings.min,
@@ -1131,28 +1152,9 @@ class OnPremPlatform(gpuDevice: Option[GpuDevice],
    */
   def nonExecutorMemoryFraction: Double = 0.0
 
-  /**
-   * Returns the recommended instance info based on the provided WorkerInfo for OnPrem.
-   *
-   * Behavior:
-   * - Create an InstanceInfo with the specified CPU cores, memory, and GPU.
-   * - If the workerInfo or the gpu info is absent, skips creating recommended instance type.
-   */
   override def getRecommendedInstanceInfoFromTargetWorker(
       workerInfoOpt: Option[WorkerInfo]): Option[InstanceInfo] = {
-    workerInfoOpt.flatMap { workerInfo =>
-      workerInfo.getGpu.device.map { gpuDevice =>
-        InstanceInfo.createDefaultInstance(
-          cores = workerInfo.cpuCores,
-          memoryMB = workerInfo.memoryGB * 1024L,
-          numGpus = workerInfo.getGpu.count,
-          gpuDevice = gpuDevice)
-      }
-    }.orElse {
-      logDebug("Worker info or Gpu info is not provided in the target cluster. " +
-        "Skipping recommended instance info creation.")
-      None
-    }
+    workerInfoOpt.filter(_.isOnpremInfo).map(onPremInstance)
   }
 }
 

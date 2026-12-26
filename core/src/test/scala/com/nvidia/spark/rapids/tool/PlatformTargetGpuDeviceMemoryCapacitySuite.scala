@@ -38,8 +38,15 @@ class PlatformTargetGpuDeviceMemoryCapacitySuite extends AnyFunSuite {
     val platform = createPlatform(PlatformNames.ONPREM, target)
 
     platform.recommendedTargetGpuDeviceMemoryCapacitySpec shouldBe
-      TargetGpuDeviceMemoryCapacitySpec(
-        " 20G ", TargetGpuCapacitySource.ExplicitTargetConfig)
+      Right(TargetGpuDeviceMemoryCapacitySpec(
+        " 20G ", TargetGpuCapacitySource.ExplicitTargetConfig))
+  }
+
+  test("an inferred OnPrem worker cannot supply a default footprint capacity") {
+    val platform = PlatformFactory.createInstance(PlatformNames.ONPREM)
+    platform.recommendedWorkerNode = Some(
+      InstanceInfo.createDefaultInstance(16, 65536L, 1, platform.defaultGpuDevice))
+    platform.recommendedTargetGpuDeviceMemoryCapacitySpec.isLeft shouldBe true
   }
 
   test("CSP target instance keeps explicitly supplied GPU capacity") {
@@ -50,7 +57,7 @@ class PlatformTargetGpuDeviceMemoryCapacitySuite extends AnyFunSuite {
     val platform = createPlatform(PlatformNames.DATAPROC, target)
 
     platform.recommendedTargetGpuDeviceMemoryCapacitySpec shouldBe
-      TargetGpuDeviceMemoryCapacitySpec("20g", TargetGpuCapacitySource.ExplicitTargetConfig)
+      Right(TargetGpuDeviceMemoryCapacitySpec("20g", TargetGpuCapacitySource.ExplicitTargetConfig))
   }
 
   test("CSP with OnPrem-style target resources keeps explicitly supplied GPU capacity") {
@@ -64,7 +71,7 @@ class PlatformTargetGpuDeviceMemoryCapacitySuite extends AnyFunSuite {
     val platform = createPlatform(PlatformNames.DATAPROC, target)
 
     platform.recommendedTargetGpuDeviceMemoryCapacitySpec shouldBe
-      TargetGpuDeviceMemoryCapacitySpec("20g", TargetGpuCapacitySource.ExplicitTargetConfig)
+      Right(TargetGpuDeviceMemoryCapacitySpec("20g", TargetGpuCapacitySource.ExplicitTargetConfig))
   }
 
   test("missing target GPU capacity uses the device catalog") {
@@ -74,7 +81,7 @@ class PlatformTargetGpuDeviceMemoryCapacitySuite extends AnyFunSuite {
     val platform = createPlatform(PlatformNames.DATAPROC, target)
 
     platform.recommendedTargetGpuDeviceMemoryCapacitySpec shouldBe
-      TargetGpuDeviceMemoryCapacitySpec(
-        L4Gpu.getMemory, TargetGpuCapacitySource.DeviceCatalog)
+      Right(TargetGpuDeviceMemoryCapacitySpec(
+        L4Gpu.getMemory, TargetGpuCapacitySource.DeviceCatalog))
   }
 }

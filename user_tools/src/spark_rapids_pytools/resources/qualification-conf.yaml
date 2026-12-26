@@ -42,6 +42,7 @@ toolOutput:
         - Cluster Name
         - App Name
         - App ID
+        - Recommended Cluster Shape
         - Estimated GPU Speedup
         - Estimated GPU Duration
         - App Duration
@@ -59,6 +60,8 @@ toolOutput:
            - Cluster Name
            - App Name
          aggregate:
+           - column: Recommended Cluster Shape
+             function: 'max'
            - column: App Duration
              function: 'mean'
            - column: Estimated GPU Duration

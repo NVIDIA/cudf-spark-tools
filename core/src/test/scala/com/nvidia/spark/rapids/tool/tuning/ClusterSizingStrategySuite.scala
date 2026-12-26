@@ -368,6 +368,23 @@ class ClusterSizingStrategySuite extends BaseAutoTunerSuite {
       comments should not contain missingTargetWorkerInfoForConstantCoresComment
     }
 
+    test(s"$toolName uses OnPrem worker resources without a GPU name") {
+      val yaml =
+        """workerInfo:
+          |  cpuCores: 64
+          |  memoryGB: 256
+          |  gpu: {count: 4, memory: 32768m}
+          |""".stripMargin
+      val target = new PropertiesLoader[TargetClusterProps]().loadFromContent(yaml)
+      val platform = PlatformFactory.createInstance(PlatformNames.ONPREM, target)
+      platform.recommendedNumGpus shouldBe 4
+      platform.recommendedCoresPerExec shouldBe 16
+      val comments = sizingComments(tunerHelper, platform,
+        ConstantTotalCoresStrategy.getNameAsString)
+      comments should not contain missingTargetWorkerInfoForConstantCoresComment
+      platform.recommendedClusterInfo.get.gpuDevice shouldBe "Not specified"
+    }
+
     // EMR supplies a default target worker with known memory, so it should avoid the warning.
     test(s"$toolName does not warn for total-core sizing with the EMR default worker") {
       val comments = sizingComments(tunerHelper, PlatformFactory.createInstance(PlatformNames.EMR),

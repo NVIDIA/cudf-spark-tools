@@ -176,6 +176,17 @@ class CspEnv(EnumeratedType):
 # Tools Enums
 #############
 
+class QualGpuClusterReshapeType(EnumeratedType):
+    """Scope of the optional GPU worker-count adjustment."""
+    MATCH = 'match'
+    JOB = 'job'
+    CLUSTER = 'cluster'
+
+    @classmethod
+    def get_default(cls):
+        return cls.MATCH
+
+
 class QualFilterApp(EnumeratedType):
     """Values used to filter out the applications in the qualification report"""
     TOP_CANDIDATES = 'top_candidates'

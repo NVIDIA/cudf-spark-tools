@@ -462,6 +462,26 @@ class QualificationAppInfo(
     }
   }
 
+  // Keep the stage report separate from SQL estimates. RDD stages have task and wall-clock
+  // times, but no SQL operators from which to infer an unsupported duration.
+  private def stagesForReport(sqlStages: Seq[StageQualSummaryInfo]): Seq[StageQualSummaryInfo] = {
+    val byId = sqlStages.groupBy(_.stageId)
+    // Stage metrics aggregate all attempts of a given stage ID. Use the same IDs and order.
+    stageManager.getAllStageIds.iterator.map { id =>
+      byId.get(id) match {
+        case Some(rows) =>
+          // A reused stage may occur in several SQL plans. Prefer a direct mapping, then the
+          // largest unsupported estimate, without adding the same task time more than once.
+          rows.maxBy(row => (!row.estimated, row.unsupportedTaskDur))
+        case None =>
+          StageQualSummaryInfo(id, averageSpeedup = 1.0,
+            stageTaskTime = stageIdToTaskEndSum.get(id).map(_.totalTaskDuration).getOrElse(0L),
+            unsupportedTaskDur = 0L, numTransitions = 0, transitionTime = 0L, estimated = true,
+            stageWallclockDuration = stageManager.getDurationById(id))
+      }
+    }.toVector
+  }
+
   def removeExecsShouldRemove(origPlanInfos: Seq[PlanInfo]): Seq[PlanInfo] = {
     origPlanInfos.map { p =>
       val execFilteredChildren = p.execInfo.map { e =>
@@ -508,8 +528,6 @@ class QualificationAppInfo(
           SQLPlanParser.parseSQLPlan(plan, id, sqlDesc, pluginTypeChecker, this)
       }.toSeq
 
-      // get summary of each SQL Query for original plan
-      val origPlanInfosSummary = summarizeSQLStageInfo(origPlanInfos)
       // filter out any execs that should be removed
       val planInfos = removeExecsShouldRemove(origPlanInfos)
       // get a summary of each SQL Query
@@ -549,7 +567,8 @@ class QualificationAppInfo(
 
       // the same stage might be referenced from multiple sql queries, we have to dedup them
       // with the assumption the stage was reused so time only counts once
-      val allStagesSummary = perSqlStageSummary.flatMap(_.stageSum)
+      val sqlStages = perSqlStageSummary.flatMap(_.stageSum)
+      val allStagesSummary = sqlStages
         .map(sum => sum.stageId -> sum).toMap.values.toSeq
       val sqlDataframeTaskDuration = allStagesSummary.map(s => s.stageTaskTime).sum
       val unsupportedSQLTaskDuration = calculateSQLUnsupportedTaskDuration(allStagesSummary)
@@ -630,8 +649,8 @@ class QualificationAppInfo(
         startTime = info.startTime,
         sparkSqlDFWallClockDuration = estimatedInfo.sqlDfDuration,
         planInfo = origPlanInfos,
-        origPlanStageInfo = origPlanInfosSummary.flatMap(_.stageSum),
-        stageInfo = perSqlStageSummary.flatMap(_.stageSum),
+        reportStageInfo = stagesForReport(sqlStages),
+        stageInfo = sqlStages,
         estimatedInfo = estimatedInfo,
         perSQLEstimatedInfo = perSqlInfos,
         unSupportedExecs = unSupportedExecs,
@@ -933,7 +952,7 @@ case class QualificationSummaryInfo(
     startTime: Long,
     sparkSqlDFWallClockDuration: Long,
     planInfo: Seq[PlanInfo],
-    origPlanStageInfo: Seq[StageQualSummaryInfo],
+    reportStageInfo: Seq[StageQualSummaryInfo],
     stageInfo: Seq[StageQualSummaryInfo],
     estimatedInfo: EstimatedAppInfo,
     perSQLEstimatedInfo: Option[Seq[EstimatedPerSQLSummaryInfo]],

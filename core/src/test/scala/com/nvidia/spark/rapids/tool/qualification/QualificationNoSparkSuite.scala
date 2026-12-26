@@ -442,6 +442,19 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
         QToolOutFileCheckerImpl("Per-SQL table should have 0 rows")
           .withTableLabel("perSqlCSVReport")
           .withExpectedRows("No rows", 0))
+      .withChecker(
+        QToolOutFileCheckerImpl("Report the RDD stage without attributing its time to SQL")
+          .withTableLabel("stagesCSVReport")
+          .withContentVisitor("use the actual task duration", csvF => {
+            csvF.getColumn("Stage ID") shouldBe Seq("0")
+            csvF.getColumn("Stage Task Duration") shouldBe Seq("232")
+            csvF.getColumn("Stage Estimated") shouldBe Seq("true")
+          }))
+      .withChecker(
+        QToolOutFileCheckerImpl("RDD stages have no SQL wall-clock time")
+          .withContentVisitor("keep the SQL duration sum separate", csvF => {
+            csvF.getColumn("SQL Stage Durations Sum") shouldBe Seq("0")
+          }))
       .build()
   }
 

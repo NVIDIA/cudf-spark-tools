@@ -186,7 +186,7 @@ class AppQualUnsupportedOpsTable(
     val emptyStages: Seq[Int] = Seq(-1)
 
     val stageInfoMap: Map[Int, String] = {
-      rec.origPlanStageInfo.iterator.map { sInfo =>
+      rec.reportStageInfo.iterator.map { sInfo =>
         sInfo.stageId -> sInfo.stageWallclockDuration.toString
       }.toMap
     }
@@ -273,7 +273,7 @@ class AppQualStagesTable(
     hadoopConf: Configuration) extends AppQualTable(tableMeta, rootDirectory, hadoopConf) {
   override def appendDataToWriter(fWriter: ToolTextFileWriter,
     rec: QualificationSummaryInfo): Unit = {
-    rec.stageInfo.sortBy(_.stageId).foreach { sInfo =>
+    rec.reportStageInfo.foreach { sInfo =>
       // scalastyle:off line.size.limit
       // P.S: Use raw because it offers better performance compared to sInterpolation.
       fWriter.writeLn(

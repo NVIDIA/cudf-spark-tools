@@ -189,14 +189,14 @@ The output files are defined in the following format:
 * _Scope_: per-app
 * _File name_: stages.csv
 * _Format_: CSV
-* _Description_: Report containing the details of each stage in the SQL
+* _Description_: One row per application stage ID, combining attempts and shared SQL stages
 
 | Column Name | Description |
 | --- | --- |
 | Stage ID | The associated stage ID for the stage |
 | Stage Task Duration | Calculated as the total of all the task durations for that stage |
 | Unsupported Task Duration | Part of the stage task duration that is not supported |
-| Stage Estimated | Whether the stage runtime is estimated or not(true/false) |
+| Stage Estimated | True when there is no direct SQL operator mapping for this stage |
 
 ### clusterInfoJSONReport
 

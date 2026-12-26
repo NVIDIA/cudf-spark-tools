@@ -208,6 +208,11 @@ reportDefinitions:
             description: >-
               Sums the execution time for all executors multiplied by the number of cores in each executor
               to get total core seconds for the application.
+          - name: SQL DF Duration
+            dataType: Long
+            description: >-
+              Estimated wall-clock time in milliseconds spent on SQL and DataFrame operations,
+              based on their share of total task time after excluding job overhead.
   - reportId: qualCoreMetrics
     description: >-
       TBD

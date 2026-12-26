@@ -110,7 +110,7 @@ reportDefinitions:
             description: >-
               TBD
           - name: SQL DF Duration
-            dataType: Long
+            dataType: Double
             description: >-
               Estimated wall-clock time spent on SQL and DataFrame operations in milliseconds.
           - name: SQL Stage Durations Sum

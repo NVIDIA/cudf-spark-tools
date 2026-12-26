@@ -30,6 +30,7 @@
 #    ├── job_level_aggregated_task_metrics.csv
 #    ├── profile.log
 #    ├── rapids_accelerator_jar_and_cudf_jar.csv
+#    ├── running_tasks.csv
 #    ├── spark_properties.csv
 #    ├── spark_rapids_build_info.json
 #    ├── spark_rapids_parameters_set_explicitly.csv
@@ -654,6 +655,64 @@ reportDefinitions:
             dataType: Long
             description: >-
               TBD
+      # RunningTaskProfileResult
+      - label: coreRawRunningTasksCSV
+        description: >-
+          Attempts with a start but no matching end in the available log. Cumulative metrics
+          reflect the largest value observed and default to zero when absent. These attempts
+          are excluded from completed and failed task aggregates.
+        fileName: running_tasks.csv
+        fileFormat: CSV
+        scope: per-app
+        columns:
+          - name: stageId
+            dataType: Int
+            description: Spark stage ID.
+          - name: stageAttemptId
+            dataType: Int
+            description: Stage attempt number.
+          - name: taskId
+            dataType: Long
+            description: Task attempt ID.
+          - name: attempt
+            dataType: Int
+            description: Attempt number.
+          - name: executorId
+            dataType: String
+            description: Executor that started the task.
+          - name: taskStatus
+            dataType: String
+            description: Last observed status, RUNNING for an unmatched task start.
+          - name: speculative
+            dataType: Boolean
+            description: Whether this attempt is speculative.
+          - name: stageSpeculationSubmitted
+            dataType: Boolean
+            description: Whether speculation was submitted for this stage attempt.
+          - name: launchTime
+            dataType: Long
+            description: Launch time in epoch milliseconds.
+          - name: gettingResultTime
+            dataType: Long
+            description: Result fetch start in epoch milliseconds, or zero if unseen.
+          - name: durationLowerBound
+            dataType: Long
+            description: Observed lower bound on task duration in milliseconds.
+          - name: executorRunTime
+            dataType: Long
+            description: Executor run time in milliseconds.
+          - name: executorCPUTimeNS
+            dataType: Long
+            description: Executor CPU time in nanoseconds.
+          - name: jvmGCTime
+            dataType: Long
+            description: JVM garbage collection time in milliseconds.
+          - name: memoryBytesSpilled
+            dataType: Long
+            description: Bytes spilled from memory.
+          - name: diskBytesSpilled
+            dataType: Long
+            description: Bytes spilled to disk.
       # SQLAccumProfileResults
       - label: coreRawSqlPlanMetricsForApplicationCSV
         description: >-

@@ -44,6 +44,11 @@ object OutHeaderRegistry {
       // about the nodes in each SQL. See "SQLPlanGraphProfileResult" for more details.
       Array("sqlID", "sqlPlanVersion", "nodeID", "nodeName", "description", "sinkNodes",
         "stageIds"),
+    "RunningTaskProfileResult" ->
+      Array("stageId", "stageAttemptId", "taskId", "attempt", "executorId", "taskStatus",
+        "speculative", "stageSpeculationSubmitted", "launchTime", "gettingResultTime",
+        "durationLowerBound", "executorRunTime", "executorCPUTimeNS", "jvmGCTime",
+        "memoryBytesSpilled", "diskBytesSpilled"),
     "SQLStageInfoProfileResult" ->
       Array("sqlID", "jobID", "stageId", "stageAttemptId", "Stage Duration", "SQL Nodes(IDs)"),
     "RapidsJarProfileResult" ->

@@ -124,8 +124,7 @@ abstract class AppBase(
   lazy val stageManager: StageModelManager = new StageModelManager()
   lazy val stageExecutorMetricsManager: StageExecutorMetricsManager =
     new StageExecutorMetricsManager()
-  // Container that manages TaskIno including SparkMetrics.
-  // A task is added during a TaskEnd eventLog
+  // Keep in-flight attempts separate from completed task metrics.
   lazy val taskManager: TaskModelManager = new TaskModelManager()
 
   // The sum over executor core seconds.
@@ -297,6 +296,7 @@ abstract class AppBase(
     // stageIdToInfo can have multiple stage attempts, remove all of them
     stageManager.removeStages(stageIds)
     stageExecutorMetricsManager.removeStages(stageIds)
+    taskManager.running.removeStages(stageIds)
   }
 
   def cleanupSQL(sqlID: Long): Unit = {

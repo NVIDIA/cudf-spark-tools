@@ -424,6 +424,23 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
       .build()
   }
 
+  test("reused stages prefer direct mappings and the largest duration within each rank") {
+    val app = createAppFromEventlog(qualEventLog("rdd_only_eventlog"))
+    val stage = app.stagesForReport(Seq.empty).head
+    val direct = stage.copy(estimated = false, unsupportedTaskDur = 50L)
+    val estimated = stage.copy(estimated = true, unsupportedTaskDur = 150L)
+    val largerDirect = direct.copy(unsupportedTaskDur = 100L)
+    val largerEstimate = estimated.copy(unsupportedTaskDur = 200L)
+
+    for ((rows, expected) <- Seq(
+        Seq(direct, estimated) -> direct,
+        Seq(direct, largerDirect, largerEstimate) -> largerDirect,
+        Seq(estimated, largerEstimate) -> largerEstimate)) {
+      app.stagesForReport(rows) shouldBe Seq(expected)
+      app.stagesForReport(rows.reverse) shouldBe Seq(expected)
+    }
+  }
+
   test("eventlog with rdd only jobs") {
     val logFiles = Array(qualEventLog("rdd_only_eventlog"))
     QToolTestCtxtBuilder(eventlogs = logFiles)

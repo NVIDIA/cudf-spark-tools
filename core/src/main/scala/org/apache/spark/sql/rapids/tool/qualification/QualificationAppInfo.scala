@@ -464,7 +464,7 @@ class QualificationAppInfo(
 
   // Keep the stage report separate from SQL estimates. RDD stages have task and wall-clock
   // times, but no SQL operators from which to infer an unsupported duration.
-  private def stagesForReport(sqlStages: Seq[StageQualSummaryInfo]): Seq[StageQualSummaryInfo] = {
+  def stagesForReport(sqlStages: Seq[StageQualSummaryInfo]): Seq[StageQualSummaryInfo] = {
     val byId = sqlStages.groupBy(_.stageId)
     // Stage metrics aggregate all attempts of a given stage ID. Use the same IDs and order.
     stageManager.getAllStageIds.iterator.map { id =>

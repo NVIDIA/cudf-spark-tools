@@ -27,7 +27,10 @@ class ExecutorInfoClass(val executorId: String, _addTime: Long) {
     var isActive = true
     var totalCores = 0
 
+    // Core-second accounting uses the first executor or block manager event, which may be
+    // a removal in a partial log. Only an ExecutorAdded event supplies a registration time.
     var addTime = _addTime
+    var registrationTime: Option[Long] = None
     var removeTime: Long = 0L
     var removeReason: String = null
     var maxMemory = 0L

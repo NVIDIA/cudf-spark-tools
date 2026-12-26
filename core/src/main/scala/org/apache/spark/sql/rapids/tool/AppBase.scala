@@ -264,13 +264,13 @@ abstract class AppBase(
     executorIdToInfo.values ++ unregisteredExecutors.values
   }
 
-  def getOrCreateExecutor(executorId: String, addTime: Long): ExecutorInfoClass = {
+  def getOrCreateExecutor(executorId: String, eventTime: Long): ExecutorInfoClass = {
     executorIdToInfo.getOrElseUpdate(executorId, {
       unregisteredExecutors.remove(executorId) match {
         case Some(exec) =>
-          exec.addTime = addTime
+          exec.addTime = eventTime
           exec
-        case None => new ExecutorInfoClass(executorId, addTime)
+        case None => new ExecutorInfoClass(executorId, eventTime)
       }
     })
   }

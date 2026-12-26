@@ -46,7 +46,7 @@ case class ExecutorMetricsProfileResult(exec: ExecutorInfoClass) extends Profile
       if (peaks.isSet) peaks.getMetricValue(name).toString else ""
     }
     Array(exec.executorId, host, exec.totalCores.toString,
-      if (exec.addTime > 0L) exec.addTime.toString else "",
+      exec.registrationTime.map(_.toString).getOrElse(""),
       if (exec.removeTime > 0L) exec.removeTime.toString else "",
       exec.endedTasks.toString, exec.failedTasks.toString, exec.killedTasks.toString) ++ metrics
   }

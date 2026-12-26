@@ -371,6 +371,7 @@ abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener wi
       event: SparkListenerExecutorAdded): Unit = {
     logDebug("Processing event: " + event.getClass)
     val exec = app.getOrCreateExecutor(event.executorId, event.time)
+    exec.registrationTime = Some(event.time)
     exec.host = event.executorInfo.executorHost
     exec.isActive = true
     exec.totalCores = event.executorInfo.totalCores

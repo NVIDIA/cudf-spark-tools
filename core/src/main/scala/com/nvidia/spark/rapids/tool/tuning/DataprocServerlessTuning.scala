@@ -27,7 +27,15 @@ private[tuning] object DataprocServerlessTuning {
   private val l4LimitsMB = Map(4 -> 13384L, 8 -> 26768L, 12 -> 40152L, 16 -> 53536L,
     24 -> 113072L, 48 -> 160608L, 96 -> 321216L)
 
-  case class MemoryBudget(totalMB: Long, maxHeapMB: Long)
+  case class MemoryBudget(totalMB: Long, overheadFactor: BigDecimal) {
+    // Spark adds off-heap and explicit PySpark reservations to the container request.
+    // Floor the heap so even rounding overhead up fits in the remaining space.
+    def maxHeapMB(reservedMB: Long): Long =
+      ((BigDecimal(totalMB) - reservedMB) / (1 + overheadFactor)).toLong
+
+    // Budget pools only against whole MiB the service assigns for this heap.
+    def overheadMB(heapMB: Long): Long = (overheadFactor * heapMB).toLong
+  }
 
   private val tierKeys = for {
     role <- Seq("driver", "executor")
@@ -100,9 +108,6 @@ private[tuning] class DataprocServerlessTuning(
         .map(BigDecimal.decimal).getOrElse(defaultFactor)
       case _ => defaultFactor
     }
-    totalMB.map { total =>
-      // Round the heap down so even rounding overhead up fits in the published total.
-      MemoryBudget(total, (BigDecimal(total) / (factor + 1)).toLong)
-    }
+    totalMB.map(MemoryBudget(_, factor))
   }
 }

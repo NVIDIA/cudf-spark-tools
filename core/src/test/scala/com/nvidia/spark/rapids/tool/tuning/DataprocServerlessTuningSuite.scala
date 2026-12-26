@@ -19,6 +19,7 @@ package com.nvidia.spark.rapids.tool.tuning
 import scala.collection.mutable
 
 import com.nvidia.spark.rapids.tool.{L4Gpu, PlatformFactory, PlatformNames, ToolTestUtils}
+import com.nvidia.spark.rapids.tool.profiling.PySparkMemoryEvidence
 import com.nvidia.spark.rapids.tool.tuning.config.TuningConfigEntry
 
 class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
@@ -26,13 +27,15 @@ class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
   private val accelerator = "spark.dataproc.executor.resource.accelerator.type"
   private val heap = "spark.executor.memory"
   private val overhead = "spark.executor.memoryOverhead"
+  private val pinned = "spark.rapids.memory.pinnedPool.size"
   private val shuffle = "spark.sql.shuffle.partitions"
 
   private def runProfile(
       version: Option[String],
       extra: Map[String, String] = Map.empty,
       platformName: String = PlatformNames.DATAPROC_SL,
-      enforced: Map[String, String] = Map.empty): (Map[String, String], Seq[String]) = {
+      enforced: Map[String, String] = Map.empty,
+      evidence: Seq[PySparkMemoryEvidence] = Seq.empty): (Map[String, String], Seq[String]) = {
     val props = mutable.LinkedHashMap(
       "spark.executor.cores" -> "8",
       "spark.executor.instances" -> "4",
@@ -40,7 +43,7 @@ class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
       "spark.plugins" -> "com.nvidia.spark.SQLPlugin",
       heap -> "16g", overhead -> "6500m", shuffle -> "1000") ++ extra
     val info = getMockInfoProvider(0, Seq(1024L), Seq(0.0), props, version,
-      shuffleStagesWithPosSpilling = Set(1L))
+      shuffleStagesWithPosSpilling = Set(1L), pySparkMemoryEvidence = evidence)
     val target = ToolTestUtils.buildTargetClusterInfo(
       cpuCores = Some(16), memoryGB = Some(64L), gpuCount = Some(1),
       gpuDevice = Some("l4"), enforcedSparkProperties = enforced)
@@ -90,6 +93,34 @@ class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
     assert(comments.exists(_.contains("dataproc.tier=premium")))
   }
 
+  test("size the pinned and spill pools against the overhead assigned to a smaller heap") {
+    val (props, _) = runProfile(Some("4.0.2"), enforced = Map(heap -> "16g"))
+    assert(props(heap) == "16g")
+    assert(!props.contains(overhead))
+    // Of the 6553 whole MiB assigned to overhead, reserve 10% of the heap for the JVM.
+    assert(props(pinned) == "2457m")
+  }
+
+  test("subtract off-heap and PySpark reservations before applying the service factor") {
+    val offHeap = Map("spark.executor.memoryOverheadFactor" -> "0.6",
+      "spark.memory.offHeap.enabled" -> "true", "spark.memory.offHeap.size" -> "8g")
+    val (props, _) = runProfile(Some("4.2.0"), offHeap)
+    assert(props(heap) == "28340m")
+    val (withPython, _) = runProfile(Some("4.2.0"),
+      offHeap + ("spark.executor.pyspark.memory" -> "2g"))
+    assert(withPython(heap) == "27060m")
+    assert(!withPython.contains(overhead))
+  }
+
+  test("keep the assigned pools covered when PySpark needs more memory") {
+    val python = "spark.executor.pyspark.memory"
+    val (props, comments) = runProfile(Some("4.2.0"), Map(python -> "2g"),
+      evidence = Seq(PySparkMemoryEvidence(1, 0, Seq(5L * 1024 * 1024 * 1024))))
+    assert(props(python) == "2g")
+    assert(props(heap) == "36777m")
+    assert(comments.exists(_.contains("managed-overhead")))
+  }
+
   test("do not confuse Apache Spark 3.0 or unknown versions with a Serverless version") {
     Seq(Some("3.0.0"), Some("4.10.1"), None).foreach { version =>
       val (props, comments) = runProfile(version)
@@ -106,8 +137,8 @@ class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
     limits.foreach { case (cores, limit) =>
       val budget = policy("l4").memoryBudget(cores).get
       assert(budget.totalMB == limit)
-      assert(budget.maxHeapMB * 14 <= limit * 10)
-      assert((budget.maxHeapMB + 1) * 14 > limit * 10)
+      assert(budget.maxHeapMB(0L) * 14 <= limit * 10)
+      assert((budget.maxHeapMB(0L) + 1) * 14 > limit * 10)
     }
     assert(policy("a100-40").memoryBudget(12).get.totalMB == 78040L)
     assert(policy("a100-80").memoryBudget(12).get.totalMB == 165080L)
@@ -116,12 +147,12 @@ class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
     assert(policy("unknown").memoryBudget(4).isEmpty)
   }
 
-  test("leave room for pinned and spill pools even for smaller JVM overhead") {
-    val (props, _) = runProfile(Some("4.0.2"),
+  test("warn when automatic JVM overhead leaves no room for GPU pools") {
+    val (props, comments) = runProfile(Some("4.0.2"),
       Map("spark.kubernetes.resource.type" -> "java"))
-    val heapMB = props(heap).stripSuffix("m").toLong
-    assert(heapMB > 38240L)
-    assert(heapMB + math.ceil(heapMB * 0.1) + 4096 <= 53536)
+    assert(!props.contains(overhead))
+    assert(props(pinned) == "[FILL_IN_VALUE]")
+    assert(comments.exists(_.contains("pinned and spill pools require")))
   }
 
   test("keep user-enforced heap and shuffle counts below the limits") {
@@ -146,6 +177,7 @@ class DataprocServerlessTuningSuite extends ProfilingAutoTunerSuiteBase {
       Map("spark.dataproc.executor.memory.shape" -> "highmem"))
     assert(!props.contains(heap))
     assert(!props.contains(overhead))
+    assert(!props.contains(pinned))
   }
 
   test("do not recommend an L4 heap for an unsupported accelerator") {

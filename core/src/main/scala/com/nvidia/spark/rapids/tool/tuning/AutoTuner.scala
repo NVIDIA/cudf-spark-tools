@@ -1445,7 +1445,9 @@ abstract class AutoTuner(
   private def applyPySparkMemoryAdjustment(
       base: MemorySettings,
       protectedHeapFloorMB: Long,
-      protectedOverheadFloorMB: Long): (MemorySettings, Option[String]) = {
+      protectedOverheadFloorMB: Long,
+      serverlessBudget: Option[DataprocServerlessTuning.MemoryBudget]):
+      (MemorySettings, Option[String]) = {
     pySparkMemoryAdjustment.flatMap { adjustment =>
       adjustment.desiredTargetMB.filter(_ > adjustment.layoutCurrentMB).map { targetMB =>
         val delta = targetMB - adjustment.layoutCurrentMB
@@ -1466,6 +1468,8 @@ abstract class AutoTuner(
               " Remove or raise the conflicting enforced property to allow a full transfer."
             case "capacity" =>
               " Increase the selected source capacity or choose a larger executor layout."
+            case "managed-overhead" =>
+              " Reducing the heap would leave too little automatic overhead for the GPU pools."
             case "source-capability" =>
               " executor overhead is supported only for YARN and Kubernetes targets."
             case "memory-reservation" =>
@@ -1506,6 +1510,9 @@ abstract class AutoTuner(
           conflict("memory-reservation")
         } else if (delta > availableDelta) {
           conflict("capacity")
+        } else if (pySparkMemoryTuningPolicy.rebalanceSource == PySparkMemoryRebalanceSource.Heap &&
+            serverlessBudget.exists(_.overheadMB(rebalancedSourceMB) < protectedOverheadFloorMB)) {
+          conflict("managed-overhead")
         } else {
           pySparkMemoryTuningPolicy.rebalanceSource match {
             case PySparkMemoryRebalanceSource.Heap =>
@@ -1660,12 +1667,7 @@ abstract class AutoTuner(
     }
     val executorHeapMB = serverlessBudget match {
       case Some(budget) =>
-        // Also leave room for the plugin's minimum pinned and spill pools. For small GPUs
-        // these can be a tighter bound than the service's default overhead.
-        val available = budget.totalMB - sparkOffHeapMemMB - pySparkMemMB -
-          defaultPinnedMem - spillFloor
-        val fraction = configProvider.getEntry("HEAP_OVERHEAD_FRACTION").getDefault.toDouble
-        val maxHeap = math.min(budget.maxHeapMB, (available / (1 + fraction)).toLong)
+        val maxHeap = budget.maxHeapMB(sparkOffHeapMemMB + pySparkMemMB)
         if (maxHeap < 1024L) {
           return Left("Insufficient Dataproc Serverless memory for the minimum 1024 MB heap.")
         }
@@ -1689,12 +1691,26 @@ abstract class AutoTuner(
       // If OffHeapLimit.enabled=false, use the old formula
       executorHeapMB * configProvider.getEntry("HEAP_OVERHEAD_FRACTION").getDefault.toDouble
     }.toLong
-    val execMemLeft = totalMemMinusReserved - executorHeapMB - sparkOffHeapMemMB - pySparkMemMB
+    // Serverless assigns a fraction of the selected heap. Unused space below the
+    // accelerator's maximum is not available to the pinned and spill pools.
+    val execMemLeft = serverlessBudget.map(_.overheadMB(executorHeapMB)).getOrElse {
+      totalMemMinusReserved - executorHeapMB - sparkOffHeapMemMB - pySparkMemMB
+    }
     val minOverhead: Long = baselineMemorySettings.executorMemOverhead.getOrElse {
       if (useHostOffHeapLimitSizing) {
         executorMemOverhead
       } else {
         executorMemOverhead + defaultPinnedMem + spillFloor
+      }
+    }
+    def insufficientMemory(requiredMB: Long): String = {
+      if (serverlessBudget.isDefined) {
+        s"Dataproc Serverless assigns $execMemLeft MB of automatic overhead for a " +
+          s"$executorHeapMB MB heap. JVM overhead and the pinned and spill pools require " +
+          s"$requiredMB MB. Verify the workload's memory settings before submission."
+      } else {
+        generateInsufficientMemoryComment(executorHeapMB, requiredMB,
+          sparkOffHeapMemMB, pySparkMemMB)
       }
     }
     logDebug(s"Memory calculations:  totalMemMinusReserved=$totalMemMinusReserved MB, " +
@@ -1760,8 +1776,7 @@ abstract class AutoTuner(
         // add a warning comment indicating that the current setup is not optimal
         // and no memory-related tunings are recommended.
         if (baselineMemorySettings.hasAnyMemorySettings) {
-          return Left(generateInsufficientMemoryComment(executorHeapMB, finalExecutorMemOverhead,
-            sparkOffHeapMemMB, pySparkMemMB))
+          return Left(insufficientMemory(finalExecutorMemOverhead))
         }
         // Else update pinned and spill memory to use default values
         pinnedMem = defaultPinnedMem
@@ -1782,15 +1797,14 @@ abstract class AutoTuner(
       val baseSettings = MemorySettings(Some(executorHeapMB), Some(finalExecutorMemOverhead),
         Some(pinnedMem), Some(spillMem), Some(sparkOffHeapMemMB))
       val (revisedSettings, rebalanceComment) = applyPySparkMemoryAdjustment(
-        baseSettings, protectedHeapFloorMB, protectedOverheadFloorMB)
+        baseSettings, protectedHeapFloorMB, protectedOverheadFloorMB, serverlessBudget)
       // Return the complete layout so the caller can append an atomic recommendation set.
       Right((revisedSettings, rebalanceComment))
     } else {
       // Add a warning comment indicating that the current setup is not optimal
       // and no memory-related tunings are recommended.
       // TODO: For CSPs, we should recommend a different instance type.
-      Left(generateInsufficientMemoryComment(executorHeapMB, minOverhead,
-        sparkOffHeapMemMB, pySparkMemMB))
+      Left(insufficientMemory(minOverhead))
     }
   }
 
@@ -2126,6 +2140,9 @@ abstract class AutoTuner(
       if (serverlessTuning.isDefined && serverlessBudget.isEmpty) {
         appendComment("Verify the Dataproc Serverless accelerator and executor core count. " +
           "No supported GPU memory limit was found for this combination.")
+      } else if (serverlessManagedMemory.contains("spark.executor.memory")) {
+        appendComment("Verify the pinned and spill pool sizes against the automatic overhead " +
+          "of the Dataproc Serverless executor memory shape.")
       } else if (availableMemPerExec > 0.0 || serverlessBudget.isDefined) {
         val availableMemPerExecExpr = () => availableMemPerExec
         val executorHeapInMB = calcInitialExecutorHeapInMB(availableMemPerExecExpr, execCores)
@@ -2193,7 +2210,8 @@ abstract class AutoTuner(
               markAsUnresolved(key)
             }
             appendCommentForNotEnoughMem("spark.rapids.memory.pinnedPool.size")
-            if (sparkMaster.contains(Yarn) || sparkMaster.contains(Kubernetes)) {
+            if (serverlessBudget.isEmpty &&
+                (sparkMaster.contains(Yarn) || sparkMaster.contains(Kubernetes))) {
               appendCommentForNotEnoughMem("spark.executor.memoryOverhead")
             }
             if (serverlessBudget.isEmpty || baselineMemorySettings.executorHeap.isEmpty) {

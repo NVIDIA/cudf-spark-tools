@@ -35,6 +35,13 @@ object UnsupportedReasonRef {
   val CONTAINS_DATASET: UnsupportedReasonRef = getOrCreate("Contains Dataset or RDD")
   val CONTAINS_UNSUPPORTED_EXPR: UnsupportedReasonRef = getOrCreate("Contains unsupported expr")
   val UNSUPPORTED_IO_FORMAT: UnsupportedReasonRef = getOrCreate("Unsupported IO format")
+  val HIVE_ORC_SCAN: UnsupportedReasonRef = getOrCreate(
+    "Unsupported Hive ORC scan. If metastore conversion is disabled, test " +
+      "spark.sql.hive.convertMetastoreOrc=true and verify the query results.")
+  val DATA_SOURCE_CTAS: UnsupportedReasonRef = getOrCreate(
+    "Check the target format of this CREATE TABLE AS SELECT. If the target is a Hive text table, " +
+      "verify spark.cudf.sql.format.hive.text.write.enabled=true " +
+      "(formerly spark.rapids.sql.format.hive.text.write.enabled=true) and validate the output.")
   val UNSUPPORTED_DELTA_LAKE_LOG: UnsupportedReasonRef =
     getOrCreate("Delta Lake metadata scans are not supported")
   val UNSUPPORTED_DELTA_META_QUERY: UnsupportedReasonRef =

@@ -246,6 +246,28 @@ abstract class AutoTuner(
     autoTunerHelper.recommendedClusterSizingStrategy(
       platform, configProvider.getEntry("CLUSTER_SIZING_STRATEGY").getDefault)
 
+  private lazy val serverlessTuning = platform match {
+    case serverless: DataprocServerlessPlatform if autoTunerHelper == ProfilingAutoTunerHelper =>
+      Some(new DataprocServerlessTuning(appInfoProvider.getSparkVersion, getPropertyValue,
+        serverless.getGpuOrDefault))
+    case _ => None
+  }
+
+  private lazy val serverlessManagedMemory: Set[String] = {
+    if (serverlessTuning.isDefined) {
+      val shape = "spark.dataproc.executor.memory.shape"
+      val managed = Set("spark.executor.memoryOverhead")
+      if (!skippedRecommendations.contains(shape) &&
+          platform.getUserEnforcedSparkProperty(shape).orElse(getPropertyValue(shape)).isDefined) {
+        managed + "spark.executor.memory"
+      } else {
+        managed
+      }
+    } else {
+      Set.empty
+    }
+  }
+
   // Plugin manager to handle all tuning plugins.
   // By default it creates a manager that sort rules across plugins allowing better control
   // of the order of rule application.
@@ -461,7 +483,8 @@ abstract class AutoTuner(
     }
 
     // Add or update tuning definitions for user-enforced properties
-    platform.userEnforcedRecommendations.keys.filterNot(isDroppedOffHeapProperty).foreach { key =>
+    platform.userEnforcedRecommendations.keys.filterNot(key =>
+      isDroppedOffHeapProperty(key) || serverlessManagedMemory.contains(key)).foreach { key =>
       // All user-enforced properties should be enabled and have bootstrap entries.
       val tuningDefn = baseMap.getOrElseUpdate(key, TuningEntryDefinition(key))
       tuningDefn.markAsEnable()
@@ -508,7 +531,7 @@ abstract class AutoTuner(
 
     // Add the enforced properties to the recommendations.
     platform.userEnforcedRecommendations.filterNot { case (key, _) =>
-      isDroppedOffHeapProperty(key)
+      isDroppedOffHeapProperty(key) || serverlessManagedMemory.contains(key)
     }.foreach {
       case (key, value) =>
         val recomRecord = recommendations.getOrElseUpdate(key,
@@ -1235,7 +1258,8 @@ abstract class AutoTuner(
 
   private lazy val baselineMemorySettings: MemorySettings = {
     def baseline(key: String): Option[Long] =
-      getBaselineSparkProperty(key).map(StringUtils.convertToMB(_, Some(ByteUnit.BYTE)))
+      getBaselineSparkProperty(key).filterNot(_ => serverlessManagedMemory.contains(key))
+        .map(StringUtils.convertToMB(_, Some(ByteUnit.BYTE)))
     val executorHeap = baseline("spark.executor.memory")
     val executorMemOverhead = baseline("spark.executor.memoryOverhead")
     val pinnedMem = baseline("spark.rapids.memory.pinnedPool.size")
@@ -1576,6 +1600,7 @@ abstract class AutoTuner(
    * @param execHeapCalculator    Function that returns the executor heap size in MB
    * @param numExecutorCores      Number of executor cores
    * @param totalMemForExecExpr   Function that returns total memory available to the executor (MB)
+   * @param serverlessBudget      GPU container limits for a managed Serverless executor
    * @return Either a String with an error message if memory is insufficient,
    *         or a tuple containing:
    *           - pinned memory size (MB)
@@ -1586,13 +1611,14 @@ abstract class AutoTuner(
   private def calcOverallMemory(
       execHeapCalculator: () => Long,
       numExecutorCores: Int,
-      totalMemForExecExpr: () => Double):
+      totalMemForExecExpr: () => Double,
+      serverlessBudget: Option[DataprocServerlessTuning.MemoryBudget]):
       Either[String, (MemorySettings, Option[String])] = {
 
     // Set executor heap using a baseline value, if present, otherwise max of
     // calculator result and 2GB/core.
     val unconstrainedExecutorHeapMB = execHeapCalculator()
-    val executorHeapMB = baselineMemorySettings.executorHeap.getOrElse {
+    val requestedHeapMB = baselineMemorySettings.executorHeap.getOrElse {
       Math.max(
         unconstrainedExecutorHeapMB,
         configProvider
@@ -1605,14 +1631,17 @@ abstract class AutoTuner(
     // - If nonExecutorMemory > 0: use absolute subtraction (for on-prem environments)
     // - If nonExecutorMemory = 0: use platform fraction (for CSPs with container managers)
     val totalMemForExecutors = totalMemForExecExpr.apply().toLong
-    val totalMemMinusReserved: Long = if (nonExecutorMemory > 0) {
-      totalMemForExecutors - nonExecutorMemory
-    } else {
-      // Our CSP instance map stores full node memory, but container managers
-      // (e.g., YARN) may reserve a portion. Adjust to get the memory
-      // actually available to the executor.
-      totalMemForExecutors * executorAvailableMemFraction
-    }.toLong
+    // The Serverless GPU limit already describes a container, not a YARN worker node.
+    val totalMemMinusReserved = serverlessBudget.map(_.totalMB).getOrElse {
+      if (nonExecutorMemory > 0) {
+        totalMemForExecutors - nonExecutorMemory
+      } else {
+        // Our CSP instance map stores full node memory, but container managers
+        // (e.g., YARN) may reserve a portion. Adjust to get the memory
+        // actually available to the executor.
+        (totalMemForExecutors * executorAvailableMemFraction).toLong
+      }
+    }
     // Calculate off-heap memory size using new hybrid scan detection logic
     val sparkOffHeapMemMB: Long = if (offHeapExcluded) {
       0L
@@ -1622,6 +1651,35 @@ abstract class AutoTuner(
     }
     val pySparkMemMB = pySparkMemoryAdjustment.map(_.layoutCurrentMB)
       .getOrElse(platform.getPySparkMemoryMB(getPropertyValue).getOrElse(0L))
+    val defaultPinnedMem = configProvider.getEntry("PINNED_MEMORY").getDefaultAsMemory(ByteUnit.MiB)
+    val defaultSpillMem = configProvider.getEntry("SPILL_MEMORY").getDefaultAsMemory(ByteUnit.MiB)
+    val spillFloor = if (reserveSpillMemory) {
+      defaultSpillMem
+    } else {
+      baselineMemorySettings.spillMem.getOrElse(0L)
+    }
+    val executorHeapMB = serverlessBudget match {
+      case Some(budget) =>
+        // Also leave room for the plugin's minimum pinned and spill pools. For small GPUs
+        // these can be a tighter bound than the service's default overhead.
+        val available = budget.totalMB - sparkOffHeapMemMB - pySparkMemMB -
+          defaultPinnedMem - spillFloor
+        val fraction = configProvider.getEntry("HEAP_OVERHEAD_FRACTION").getDefault.toDouble
+        val maxHeap = math.min(budget.maxHeapMB, (available / (1 + fraction)).toLong)
+        if (maxHeap < 1024L) {
+          return Left("Insufficient Dataproc Serverless memory for the minimum 1024 MB heap.")
+        }
+        if (requestedHeapMB > maxHeap) {
+          val limit = s"Dataproc Serverless allows ${budget.totalMB} MB per executor " +
+            s"including automatic overhead. Limit 'spark.executor.memory' to ${maxHeap}m."
+          if (baselineMemorySettings.executorHeap.isDefined) {
+            return Left(limit)
+          }
+          appendComment(limit)
+        }
+        math.min(requestedHeapMB, maxHeap)
+      case None => requestedHeapMB
+    }
     // Keep this calculation and final overhead selection on the same sizing path. Otherwise a CSP
     // could skip the specialized calculation here but still bypass budget-aware overhead below.
     val executorMemOverhead = if (useHostOffHeapLimitSizing) {
@@ -1632,13 +1690,6 @@ abstract class AutoTuner(
       executorHeapMB * configProvider.getEntry("HEAP_OVERHEAD_FRACTION").getDefault.toDouble
     }.toLong
     val execMemLeft = totalMemMinusReserved - executorHeapMB - sparkOffHeapMemMB - pySparkMemMB
-    val defaultPinnedMem = configProvider.getEntry("PINNED_MEMORY").getDefaultAsMemory(ByteUnit.MiB)
-    val defaultSpillMem = configProvider.getEntry("SPILL_MEMORY").getDefaultAsMemory(ByteUnit.MiB)
-    val spillFloor = if (reserveSpillMemory) {
-      defaultSpillMem
-    } else {
-      baselineMemorySettings.spillMem.getOrElse(0L)
-    }
     val minOverhead: Long = baselineMemorySettings.executorMemOverhead.getOrElse {
       if (useHostOffHeapLimitSizing) {
         executorMemOverhead
@@ -2067,11 +2118,20 @@ abstract class AutoTuner(
       val execCores = platform.recommendedClusterInfo.map(_.coresPerExecutor).getOrElse(1)
       val availableMemPerExec =
         platform.recommendedWorkerNode.map(_.getMemoryPerExec).getOrElse(0.0)
-      if (availableMemPerExec > 0.0) {
+      val serverlessBudget = serverlessTuning.flatMap { tuning =>
+        val cores = getPropertyValue(SparkTaskSlotModel.Properties.ExecutorCores)
+          .flatMap(value => Try(value.toInt).toOption).getOrElse(execCores)
+        tuning.memoryBudget(cores)
+      }
+      if (serverlessTuning.isDefined && serverlessBudget.isEmpty) {
+        appendComment("Verify the Dataproc Serverless accelerator and executor core count. " +
+          "No supported GPU memory limit was found for this combination.")
+      } else if (availableMemPerExec > 0.0 || serverlessBudget.isDefined) {
         val availableMemPerExecExpr = () => availableMemPerExec
         val executorHeapInMB = calcInitialExecutorHeapInMB(availableMemPerExecExpr, execCores)
         val executorHeapExpr = () => executorHeapInMB
-        calcOverallMemory(executorHeapExpr, execCores, availableMemPerExecExpr) match {
+        calcOverallMemory(executorHeapExpr, execCores, availableMemPerExecExpr,
+            serverlessBudget) match {
           case Right((recomMemorySettings: MemorySettings, rebalanceComment)) =>
             // Sufficient memory available, proceed with recommendations
             rebalanceComment.foreach(appendComment)
@@ -2136,7 +2196,9 @@ abstract class AutoTuner(
             if (sparkMaster.contains(Yarn) || sparkMaster.contains(Kubernetes)) {
               appendCommentForNotEnoughMem("spark.executor.memoryOverhead")
             }
-            appendCommentForNotEnoughMem("spark.executor.memory")
+            if (serverlessBudget.isEmpty || baselineMemorySettings.executorHeap.isEmpty) {
+              appendCommentForNotEnoughMem("spark.executor.memory")
+            }
             // Add off-heap sizing comments only when that sizing path is active.
             if (useHostOffHeapLimitSizing) {
               appendCommentForNotEnoughMem("spark.memory.offHeap.size")
@@ -3040,12 +3102,34 @@ abstract class AutoTuner(
           skippedRecommendations += property
         }
       }
+      serverlessTuning.foreach { _ =>
+        // Never carry the service-managed overhead from an event log into a new submission.
+        skippedRecommendations ++= serverlessManagedMemory
+        limitedLogicRecommendations --= serverlessManagedMemory
+        serverlessManagedMemory.filter(platform.isPropertyUserOverridden).foreach { key =>
+          appendComment(s"Omitting '$key' because Dataproc Serverless manages it.")
+        }
+        // The log exposes the effective value but not the submission's cohort history.
+        // Keep any existing count and avoid indirectly overriding it through AQE.
+        val shuffleKey = "spark.sql.shuffle.partitions"
+        if (getPropertyValueFromSource(shuffleKey).isDefined &&
+            !platform.isPropertyUserOverridden(shuffleKey) &&
+            !skippedRecommendations.contains(shuffleKey)) {
+          limitedLogicRecommendations += shuffleKey
+          appendComment("Keeping the observed 'spark.sql.shuffle.partitions' because " +
+            "Dataproc Serverless may have tuned the workload cohort.")
+        }
+      }
       if (offHeapExcluded) {
         skippedRecommendations ++= AutoTuner.OFF_HEAP_PROPERTIES
         AutoTuner.OFF_HEAP_PROPERTIES.filter(getBaselineSparkProperty(_).isDefined)
           .foreach(key => appendComment(offHeapDroppedComment(key)))
       }
       initRecommendations()
+      if (serverlessTuning.isDefined &&
+          limitedLogicRecommendations.contains("spark.sql.shuffle.partitions")) {
+        limitedLogicRecommendations ++= aqePartitionProperty
+      }
       // configured GPU recommended instance type NEEDS to happen before any of the other
       // recommendations as they are based on
       // the instance type
@@ -3059,6 +3143,8 @@ abstract class AutoTuner(
       // Final downward-only pass. It runs last so that it sees the effective normal shuffle
       // partition recommendation, and it can only lower that value, never raise it.
       recommendDownwardShufflePartitions()
+
+      serverlessTuning.foreach(_.recommendResources(this))
 
       // Add all platform specific recommendations
       platform.platformSpecificRecommendations.collect {

@@ -33,6 +33,10 @@ object OutHeaderRegistry {
       Array("resourceProfileId", "numExecutors", "executorCores", "maxMem", "maxOnHeapMem",
         "maxOffHeapMem", "executorMemory", "numGpusPerExecutor", "executorOffHeap", "taskCpu",
         "taskGpu"),
+    "TaskProfileResult" ->
+      Array("stageId", "stageAttemptId", "taskType", "endReason", "taskId", "attempt",
+        "launchTime", "finishTime", "duration", "successful", "executorId", "host",
+        "taskLocality", "speculative", "gettingResultTime", "taskStatus"),
     "JobInfoProfileResult" ->
       Array("jobID", "stageIds", "sqlID", "startTime", "endTime"),
     "SQLCleanAndAlignIdsProfileResult" ->

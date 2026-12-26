@@ -1,2 +1,2 @@
-App Name,App ID,Attempt ID,App Duration,Executor CPU Time Percent,SQL Ids with Failures,Unsupported Read File Formats and Types,Unsupported Write Data Format,Complex Types,Nested Complex Types,Potential Problems,Longest SQL Duration,SQL Stage Durations Sum,App Duration Estimated,Total Core Seconds
-"Spark shell",local-1629442299891,1,19554,91.98,"","","CSV;JSON","","","",1235,1049,false,147
+App Name,App ID,Attempt ID,App Duration,Executor CPU Time Percent,SQL Ids with Failures,Unsupported Read File Formats and Types,Unsupported Write Data Format,Complex Types,Nested Complex Types,Potential Problems,Longest SQL Duration,SQL Stage Durations Sum,App Duration Estimated,Total Core Seconds,SQL DF Duration
+"Spark shell",local-1629442299891,1,19554,91.98,"","","CSV;JSON","","","",1235,1049,false,147,1151

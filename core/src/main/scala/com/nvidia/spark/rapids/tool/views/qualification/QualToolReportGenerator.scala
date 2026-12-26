@@ -146,7 +146,8 @@ class QualToolSummaryTable(
         r.longestSqlDuration,
         r.sqlStageDurationsSum,
         r.endDurationEstimated,
-        r.totalCoreSec).mkString(delim))
+        r.totalCoreSec,
+        r.sparkSqlDFWallClockDuration).mkString(delim))
     }
   }
 }

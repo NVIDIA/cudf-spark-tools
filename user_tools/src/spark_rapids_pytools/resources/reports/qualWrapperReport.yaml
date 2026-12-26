@@ -1,4 +1,4 @@
-# Copyright (c) 2025, NVIDIA CORPORATION.
+# Copyright (c) 2025-2026, NVIDIA CORPORATION.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -109,6 +109,10 @@ reportDefinitions:
             dataType: Long
             description: >-
               TBD
+          - name: SQL DF Duration
+            dataType: Long
+            description: >-
+              Estimated wall-clock time spent on SQL and DataFrame operations in milliseconds.
           - name: SQL Stage Durations Sum
             dataType: Long
             description: >-

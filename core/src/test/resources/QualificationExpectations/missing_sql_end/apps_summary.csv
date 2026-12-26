@@ -1,2 +1,2 @@
-App Name,App ID,Attempt ID,App Duration,Executor CPU Time Percent,SQL Ids with Failures,Unsupported Read File Formats and Types,Unsupported Write Data Format,Complex Types,Nested Complex Types,Potential Problems,Longest SQL Duration,SQL Stage Durations Sum,App Duration Estimated,Total Core Seconds
-"Rapids Spark Profiling Tool Unit Tests",local-1622561780883,1,7673,56.24,"","","","","","",0,5000,false,82
+App Name,App ID,Attempt ID,App Duration,Executor CPU Time Percent,SQL Ids with Failures,Unsupported Read File Formats and Types,Unsupported Write Data Format,Complex Types,Nested Complex Types,Potential Problems,Longest SQL Duration,SQL Stage Durations Sum,App Duration Estimated,Total Core Seconds,SQL DF Duration
+"Rapids Spark Profiling Tool Unit Tests",local-1622561780883,1,7673,56.24,"","","","","","",0,5000,false,82,0

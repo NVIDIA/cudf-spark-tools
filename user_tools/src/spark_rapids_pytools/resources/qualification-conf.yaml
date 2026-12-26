@@ -45,6 +45,7 @@ toolOutput:
         - Estimated GPU Speedup
         - Estimated GPU Duration
         - App Duration
+        - SQL DF Duration
         - SQL Stage Durations Sum
         - Unsupported Operators Stage Duration
         - Unsupported Operators Stage Duration Percent
@@ -69,6 +70,8 @@ toolOutput:
              function: 'any'
            - column: wasPredicted
              function: 'any'
+           - column: SQL DF Duration
+             function: 'mean'
            - column: SQL Stage Durations Sum
              function: 'mean'
       dropDuplicates:

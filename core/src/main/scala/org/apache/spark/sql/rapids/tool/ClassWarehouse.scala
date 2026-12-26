@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,10 @@
 
 package org.apache.spark.sql.rapids.tool
 
+import org.apache.spark.executor.ExecutorMetrics
+import org.apache.spark.metrics.ExecutorMetricType
 import org.apache.spark.resource.{ResourceInformation, ResourceProfile}
+import org.apache.spark.scheduler.SparkListenerTaskEnd
 
 class ExecutorInfoClass(val executorId: String, _addTime: Long) {
     var hostPort: String = null
@@ -24,7 +27,7 @@ class ExecutorInfoClass(val executorId: String, _addTime: Long) {
     var isActive = true
     var totalCores = 0
 
-    val addTime = _addTime
+    var addTime = _addTime
     var removeTime: Long = 0L
     var removeReason: String = null
     var maxMemory = 0L
@@ -37,6 +40,30 @@ class ExecutorInfoClass(val executorId: String, _addTime: Long) {
     var totalOffHeap = 0L
 
     var resourceProfileId = ResourceProfile.DEFAULT_RESOURCE_PROFILE_ID
+
+    // Task-end executor metrics are observed peaks. The block manager fields above describe
+    // storage capacity, which is independent of the JVM and process memory in these samples.
+    val peakMetrics = new ExecutorMetrics()
+    var endedTasks = 0L
+    var failedTasks = 0L
+    var killedTasks = 0L
+
+    def recordTaskEnd(event: SparkListenerTaskEnd): Unit = {
+      endedTasks += 1
+      if (event.taskInfo.killed) {
+        killedTasks += 1
+      } else if (event.taskInfo.failed) {
+        failedTasks += 1
+      }
+      val sample = event.taskExecutorMetrics
+      if (sample != null && sample.isSet) {
+        peakMetrics.compareAndUpdatePeakValues(sample)
+      }
+    }
+}
+
+object ExecutorInfoClass {
+  val metricNames: Array[String] = ExecutorMetricType.metricToOffset.keys.toArray
 }
 
 sealed trait ClusterInfo {

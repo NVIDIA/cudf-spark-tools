@@ -22,7 +22,7 @@ import com.nvidia.spark.rapids.tool.analysis.{MetricCatalog, StatisticsMetrics}
 import com.nvidia.spark.rapids.tool.views.OutHeaderRegistry
 
 import org.apache.spark.resource.{ExecutorResourceRequest, TaskResourceRequest}
-import org.apache.spark.sql.rapids.tool.ToolUtils
+import org.apache.spark.sql.rapids.tool.{ExecutorInfoClass, ToolUtils}
 import org.apache.spark.sql.rapids.tool.store.{AccumMetaRef, SparkPlanInfoTruncated, TaskModel}
 import org.apache.spark.sql.rapids.tool.util.{SparkRuntime, StringUtils}
 
@@ -34,6 +34,28 @@ trait ProfileResult {
   def outputHeaders: Array[String] = Array.empty[String]
   def convertToSeq(): Array[String]
   def convertToCSVSeq(): Array[String]
+}
+
+case class ExecutorMetricsProfileResult(exec: ExecutorInfoClass) extends ProfileResult {
+  override def outputHeaders: Array[String] =
+    OutHeaderRegistry.outputHeaders("ExecutorMetricsProfileResult")
+
+  private def fields(host: String): Array[String] = {
+    val peaks = exec.peakMetrics
+    val metrics = ExecutorInfoClass.metricNames.map { name =>
+      if (peaks.isSet) peaks.getMetricValue(name).toString else ""
+    }
+    Array(exec.executorId, host, exec.totalCores.toString,
+      if (exec.addTime > 0L) exec.addTime.toString else "",
+      if (exec.removeTime > 0L) exec.removeTime.toString else "",
+      exec.endedTasks.toString, exec.failedTasks.toString, exec.killedTasks.toString) ++ metrics
+  }
+
+  override def convertToSeq(): Array[String] = fields(Option(exec.host).getOrElse(""))
+
+  override def convertToCSVSeq(): Array[String] = {
+    fields(StringUtils.reformatCSVString(Option(exec.host).getOrElse("")))
+  }
 }
 
 case class ExecutorInfoProfileResult(resourceProfileId: Int,
@@ -651,7 +673,8 @@ case class FailedTaskProfileResults(
     srTotalBytesRead: Long,
     swBytesWritten: Long,
     swRecordsWritten: Long,
-    swWriteTimeNS: Long) extends ProfileResult {
+    swWriteTimeNS: Long,
+    executorId: String) extends ProfileResult {
 
   override def outputHeaders: Array[String] = {
     OutHeaderRegistry.outputHeaders("FailedTaskProfileResults")
@@ -689,7 +712,8 @@ case class FailedTaskProfileResults(
       srTotalBytesRead.toString,
       swBytesWritten.toString,
       swRecordsWritten.toString,
-      swWriteTimeNS.toString
+      swWriteTimeNS.toString,
+      executorId
     )
   }
   override def convertToSeq(): Array[String] = {
@@ -747,7 +771,8 @@ object FailedTaskProfileResults {
       srTotalBytesRead = taskModel.sr_totalBytesRead,
       swBytesWritten = taskModel.sw_bytesWritten,
       swRecordsWritten = taskModel.sw_recordsWritten,
-      swWriteTimeNS = taskModel.sw_writeTime
+      swWriteTimeNS = taskModel.sw_writeTime,
+      executorId = taskModel.executorId
     )
   }
 }

@@ -95,6 +95,7 @@ object QualRawReportGenerator extends ToolsLogging {
       // Skipping writing to profile file as it would be too large
       dataSourceInfo = QualDataSourceView.getRawView(Seq(app), sqlPlanMetricsResults)
       pWriter.writeCSVTable(QualDataSourceView.getLabel, dataSourceInfo)
+      pWriter.writeCSVTable(ExecutorMetricsView.label, ExecutorMetricsView.rows(app))
       pWriter.writeTable(QualExecutorView.getLabel, QualExecutorView.getRawView(Seq(app)))
       pWriter.writeCSVTable(QualAppJobView.getLabel, QualAppJobView.getRawView(Seq(app)))
       pWriter.writeCSVTable(QualStageMetricView.getLabel,

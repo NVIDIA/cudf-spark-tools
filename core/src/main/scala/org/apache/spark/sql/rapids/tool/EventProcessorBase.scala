@@ -428,6 +428,7 @@ abstract class EventProcessorBase[T <: AppBase](app: T) extends SparkListener wi
     }
     // Create Task Objects and update the taskEnd dataStructure.
     app.taskManager.addTaskFromEvent(event)
+    app.executorForTask(event.taskInfo.executorId, event.taskInfo.host).recordTaskEnd(event)
   }
 
   override def onTaskEnd(taskEnd: SparkListenerTaskEnd): Unit = {

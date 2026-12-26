@@ -16,6 +16,8 @@
 
 package com.nvidia.spark.rapids.tool.views
 
+import org.apache.spark.sql.rapids.tool.ExecutorInfoClass
+
 /**
  * This class is used to register the output headers for each view.
  * This centralized registration is a memory optimization to avoid creating a copy of the header
@@ -29,6 +31,9 @@ package com.nvidia.spark.rapids.tool.views
  */
 object OutHeaderRegistry {
   val outputHeaders: Map[String, Array[String]] = Map(
+    "ExecutorMetricsProfileResult" ->
+      (Array("executorId", "host", "totalCores", "addTime", "removeTime", "endedTasks",
+        "failedTasks", "killedTasks") ++ ExecutorInfoClass.metricNames),
     "ExecutorInfoProfileResult" ->
       Array("resourceProfileId", "numExecutors", "executorCores", "maxMem", "maxOnHeapMem",
         "maxOffHeapMem", "executorMemory", "numGpusPerExecutor", "executorOffHeap", "taskCpu",
@@ -108,7 +113,8 @@ object OutHeaderRegistry {
           "sr_totalBytesRead",
           "sw_bytesWritten",
           "sw_recordsWritten",
-          "sw_writeTimeNS"),
+          "sw_writeTimeNS",
+          "executorId"),
     "FailedStagesProfileResults" ->
       Array("stageId", "attemptId", "name", "numTasks", "failureReason"),
     "FailedJobsProfileResults" ->

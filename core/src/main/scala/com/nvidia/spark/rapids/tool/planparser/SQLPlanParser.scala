@@ -193,6 +193,10 @@ case class ExecInfo(
       UnsupportedReasonRef.CONTAINS_UNSUPPORTED_EXPR
     } else {
       opType match {
+        case OpTypes.ReadExec if exec == "Scan hiveorc" => UnsupportedReasonRef.HIVE_ORC_SCAN
+        case OpTypes.Exec if exec == ExecHelper.ExecuteCreateDataSourceTableAsSelectCommand =>
+          // The command name alone does not identify the destination format.
+          UnsupportedReasonRef.DATA_SOURCE_CTAS
         case OpTypes.ReadExec | OpTypes.WriteExec => UnsupportedReasonRef.UNSUPPORTED_IO_FORMAT
         case OpTypes.ReadDeltaLog | OpTypes.ReadRDDDeltaLog =>
           UnsupportedReasonRef.UNSUPPORTED_DELTA_LAKE_LOG

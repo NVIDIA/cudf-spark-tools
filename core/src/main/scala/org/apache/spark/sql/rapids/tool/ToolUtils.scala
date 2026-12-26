@@ -390,7 +390,7 @@ object ExecHelper {
   private val ExecuteCreateTableAsSelectCommand = "Execute CreateTableAsSelectCommand"
   private val ExecuteCreateTableCommand = "Execute CreateTableCommand"
   private val ExecuteDropTableCommand = "Execute DropTableCommand"
-  private val ExecuteCreateDataSourceTableAsSelectCommand = "Execute " +
+  val ExecuteCreateDataSourceTableAsSelectCommand = "Execute " +
     "CreateDataSourceTableAsSelectCommand"
   private val SetCatalogAndNamespace = "SetCatalogAndNamespace"
   private val ExecuteSetCommand = "Execute SetCommand"

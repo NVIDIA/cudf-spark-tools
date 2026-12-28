@@ -16,7 +16,11 @@
 
 package org.apache.spark.sql.rapids.tool.ui
 
+import java.util.concurrent.{FutureTask, TimeUnit}
+
+import org.scalatest.concurrent.Eventually._
 import org.scalatest.funsuite.AnyFunSuite
+import org.scalatest.time.{Seconds, Span}
 
 class ConsoleProgressBarSuite extends AnyFunSuite {
   import ConsoleProgressBar._
@@ -54,5 +58,30 @@ class ConsoleProgressBarSuite extends AnyFunSuite {
     assert(bar.getCounterByName(PROCESS_SUCCESS_COUNT).exists(_.get() == 0L))
     assert(bar.getCounterByName(PROCESS_NOT_AVAILABLE_COUNT).exists(_.get() == 1L))
     assert(bar.getCounterByName(EXECUTION_TOTAL_COUNTER).exists(_.get() == 1L))
+  }
+
+  test("finishAll accounts for an input while its worker is reporting a result") {
+    val bar = new ConsoleProgressBar("test", 2L)
+    bar.reportFailedProcess()
+    val report = new FutureTask[Unit](() => bar.reportSuccessfulProcess())
+    val worker = new Thread(report)
+
+    // Hold the progress bar's monitor so finishAll wins the race with the pending report.
+    bar.synchronized {
+      worker.start()
+      try {
+        eventually(timeout(Span(5, Seconds))) {
+          assert(worker.getState == Thread.State.BLOCKED || report.isDone)
+        }
+      } finally {
+        bar.finishAll()
+      }
+    }
+    report.get(5, TimeUnit.SECONDS)
+
+    assert(bar.getCounterByName(PROCESS_FAILURE_COUNT).exists(_.get() == 1L))
+    assert(bar.getCounterByName(PROCESS_SUCCESS_COUNT).exists(_.get() == 0L))
+    assert(bar.getCounterByName(PROCESS_NOT_AVAILABLE_COUNT).exists(_.get() == 1L))
+    assert(bar.getCounterByName(EXECUTION_TOTAL_COUNTER).exists(_.get() == 2L))
   }
 }

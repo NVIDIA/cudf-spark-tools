@@ -119,27 +119,34 @@ class ConsoleProgressBar(
     }
   }
 
-  def adjustCounterForMultipleAttempts(): Unit = {
+  // After a timeout, a worker may still report a result while finishAll accounts for it.
+  private def updateCounts(update: => Unit): Unit = synchronized {
+    if (lastFinishTime == 0L) {
+      update
+    }
+  }
+
+  def adjustCounterForMultipleAttempts(): Unit = updateCounts {
     successCounter.decrementAndGet()
     skippedCounter.incrementAndGet()
   }
 
-  def reportSuccessfulProcess(): Unit = {
+  def reportSuccessfulProcess(): Unit = updateCounts {
     successCounter.incrementAndGet()
     totalCounter.incrementAndGet()
   }
 
-  def reportFailedProcess(): Unit = {
+  def reportFailedProcess(): Unit = updateCounts {
     failureCounter.incrementAndGet()
     totalCounter.incrementAndGet()
   }
 
-  def reportSkippedProcess(): Unit = {
+  def reportSkippedProcess(): Unit = updateCounts {
     skippedCounter.incrementAndGet()
     totalCounter.incrementAndGet()
   }
 
-  def reportUnkownStatusProcess(): Unit = {
+  def reportUnkownStatusProcess(): Unit = updateCounts {
     statusNotAvailableCounter.incrementAndGet()
     totalCounter.incrementAndGet()
   }
@@ -223,12 +230,15 @@ class ConsoleProgressBar(
   }
 
   /**
-   * Mark all processing as finished.
-   * TODO: All processes that have not been finished (totalCount - currentCount)
-   *       should be marked as unknown.
+   * Mark all processing as finished, counting unreported inputs as N/A.
    */
   def finishAll(): Unit = synchronized {
     stop()
+    val unreported = totalCount - totalCounter.get()
+    if (unreported > 0L) {
+      statusNotAvailableCounter.addAndGet(unreported)
+      totalCounter.addAndGet(unreported)
+    }
     currentCount = totalCounter.longValue()
     lastFinishTime = System.currentTimeMillis()
     show(lastFinishTime)

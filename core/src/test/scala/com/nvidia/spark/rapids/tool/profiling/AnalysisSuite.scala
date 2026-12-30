@@ -478,6 +478,22 @@ class AnalysisSuite extends AnyFunSuite {
     assert(app.calculateCoreSecBetween(0L, Long.MaxValue) == 4 * 5.0)
   }
 
+  test("test total core seconds ignores executor added after app end") {
+    val apps =
+      ToolTestUtils.processProfileApps(Array(s"$logDir/rapids_join_eventlog.zstd"), sparkSession)
+    val app = apps.head
+    val appEndTime = app.getAppEndTime.get
+    app.executorIdToInfo.clear()
+    val exec = app.getOrCreateExecutor("1", appEndTime - 5000L)
+    exec.totalCores = 4
+    // Executor added after estimated app end time and never removed should contribute 0,
+    // not subtract from totalCoreSeconds.
+    val lateExec = app.getOrCreateExecutor("2", appEndTime + 2000L)
+    lateExec.totalCores = 4
+    assert(app.totalCoreSeconds == 4 * 5L)
+    assert(app.calculateCoreSecBetween(0L, Long.MaxValue) == 4 * 5.0)
+  }
+
   test("test sql core seconds is empty for a sql that did not end") {
     val apps =
       ToolTestUtils.processProfileApps(Array(s"$logDir/rapids_join_eventlog.zstd"), sparkSession)

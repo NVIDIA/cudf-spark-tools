@@ -649,7 +649,8 @@ abstract class AppBase(
           "setting executor duration to 0")
         eStartTime
       }
-      totalCoreSec += (eEndTime - eStartTime).toDouble / 1000 * eInfo.totalCores
+      val eDuration = math.max(eEndTime - eStartTime, 0L)
+      totalCoreSec += eDuration.toDouble / 1000 * eInfo.totalCores
     }
     // round up for edge case when total core seconds is in range [0, 1)
     math.ceil(totalCoreSec).toLong

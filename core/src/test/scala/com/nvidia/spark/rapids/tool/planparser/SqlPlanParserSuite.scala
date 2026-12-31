@@ -492,6 +492,12 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
     assert(1 == nodesWithRemove.count(
       exec => exec.exec.contains("WholeStageCodegen")))
     assert(1 == nodesWithRemove.count(exec => exec.exec.equals("ReusedExchange")))
+    nodesWithRemove.foreach { exec =>
+      exec.getOpAction shouldBe OpActions.IgnoreNoPerf
+    }
+    allExecInfo.filter(exec => exec.isSupported && !exec.shouldRemove).foreach { exec =>
+      exec.getOpAction shouldBe OpActions.NONE
+    }
   }
 
   test("CustomShuffleReaderExec") {

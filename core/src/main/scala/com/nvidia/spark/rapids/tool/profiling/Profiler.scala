@@ -402,6 +402,8 @@ class Profiler(hadoopConf: Configuration, appArgs: ProfileArgs, enablePB: Boolea
     profileOutputWriter.writeTable(ProfInformationView.getLabel, app.appInfo)
     profileOutputWriter.writeTable(ProfLogPathView.getLabel, app.appLogPath)
     profileOutputWriter.writeCSVTable(ProfDataSourceView.getLabel, app.dsInfo)
+    profileOutputWriter.writeCSVTable(ExecutorMetricsView.label,
+      ExecutorMetricsView.rows(profilerResult.app))
     profileOutputWriter.writeTable(ProfExecutorView.getLabel, app.execInfo)
     profileOutputWriter.writeCSVTable(ProfJobsView.getLabel, app.jobInfo)
     profileOutputWriter.writeCSVTable(ProfSQLToStageView.getLabel, app.sqlStageInfo)

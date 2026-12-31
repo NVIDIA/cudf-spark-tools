@@ -22,6 +22,7 @@
 #    ├── cluster_information.json
 #    ├── data_source_information.csv
 #    ├── executor_information.csv
+#    ├── executor_metrics.csv
 #    ├── failed_jobs.csv
 #    ├── failed_stages.csv
 #    ├── failed_tasks.csv
@@ -193,6 +194,103 @@ reportDefinitions:
             dataType: Boolean
             description: >-
               TBD
+      # ExecutorMetricsProfileResult
+      - label: coreRawExecutorMetricsCSV
+        description: >-
+          Per-executor task attempt counts, registration and removal times in epoch milliseconds,
+          and per-metric peaks observed in Spark task-end samples. Memory values are in bytes.
+          The metric columns depend on the Spark runtime. Missing samples are left blank.
+        fileName: executor_metrics.csv
+        fileFormat: CSV
+        scope: per-app
+        columns:
+          - name: executorId
+            dataType: String
+            description: Executor ID.
+          - name: host
+            dataType: String
+            description: Executor host.
+          - name: totalCores
+            dataType: Int
+            description: Cores assigned to this executor.
+          - name: addTime
+            dataType: Long
+            description: Registration time in epoch milliseconds, when known.
+          - name: removeTime
+            dataType: Long
+            description: Removal time in epoch milliseconds, when known.
+          - name: endedTasks
+            dataType: Long
+            description: Number of task-end events on this executor.
+          - name: failedTasks
+            dataType: Long
+            description: Number of failed attempts, excluding killed attempts.
+          - name: killedTasks
+            dataType: Long
+            description: Number of killed attempts.
+          - name: JVMHeapMemory
+            dataType: Long
+            description: Peak reported JVMHeapMemory in bytes.
+          - name: JVMOffHeapMemory
+            dataType: Long
+            description: Peak reported JVMOffHeapMemory in bytes.
+          - name: OnHeapExecutionMemory
+            dataType: Long
+            description: Peak reported OnHeapExecutionMemory in bytes.
+          - name: OffHeapExecutionMemory
+            dataType: Long
+            description: Peak reported OffHeapExecutionMemory in bytes.
+          - name: OnHeapStorageMemory
+            dataType: Long
+            description: Peak reported OnHeapStorageMemory in bytes.
+          - name: OffHeapStorageMemory
+            dataType: Long
+            description: Peak reported OffHeapStorageMemory in bytes.
+          - name: OnHeapUnifiedMemory
+            dataType: Long
+            description: Peak reported OnHeapUnifiedMemory in bytes.
+          - name: OffHeapUnifiedMemory
+            dataType: Long
+            description: Peak reported OffHeapUnifiedMemory in bytes.
+          - name: DirectPoolMemory
+            dataType: Long
+            description: Peak reported DirectPoolMemory in bytes.
+          - name: MappedPoolMemory
+            dataType: Long
+            description: Peak reported MappedPoolMemory in bytes.
+          - name: ProcessTreeJVMVMemory
+            dataType: Long
+            description: Peak reported ProcessTreeJVMVMemory in bytes.
+          - name: ProcessTreeJVMRSSMemory
+            dataType: Long
+            description: Peak reported ProcessTreeJVMRSSMemory in bytes.
+          - name: ProcessTreePythonVMemory
+            dataType: Long
+            description: Peak reported ProcessTreePythonVMemory in bytes.
+          - name: ProcessTreePythonRSSMemory
+            dataType: Long
+            description: Peak reported ProcessTreePythonRSSMemory in bytes.
+          - name: ProcessTreeOtherVMemory
+            dataType: Long
+            description: Peak reported ProcessTreeOtherVMemory in bytes.
+          - name: ProcessTreeOtherRSSMemory
+            dataType: Long
+            description: Peak reported ProcessTreeOtherRSSMemory in bytes.
+          - name: MinorGCCount
+            dataType: Long
+            description: Peak reported MinorGCCount.
+          - name: MinorGCTime
+            dataType: Long
+            description: Peak reported MinorGCTime in milliseconds.
+          - name: MajorGCCount
+            dataType: Long
+            description: Peak reported MajorGCCount.
+          - name: MajorGCTime
+            dataType: Long
+            description: Peak reported MajorGCTime in milliseconds.
+          - name: TotalGCTime
+            dataType: Long
+            description: Peak reported TotalGCTime in milliseconds.
       # ExecutorInfoProfileResult
       - label: coreRawExecutorInformationCSV
         description: >-
@@ -1465,6 +1563,9 @@ reportDefinitions:
             dataType: Long
             description: >-
               TBD
+          - name: executorId
+            dataType: String
+            description: Executor that ran the failed task attempt.
       # FailedStagesProfileResults
       - label: coreRawFailedStagesCSV
         description: >-

@@ -17,16 +17,20 @@ This module defines utility functions used by the end-to-end tests using behave.
 """
 
 import glob
+import json
 import logging
 import os
-import pandas as pd
 import subprocess
-from attr import dataclass
 from enum import auto
+from importlib.resources import files
 from pathlib import Path
 from typing import List, Optional
 from urllib.parse import urlparse
 
+import pandas as pd
+from attr import dataclass
+
+from spark_rapids_pytools.build import get_spark_dep_version
 from spark_rapids_tools import EnumeratedType
 
 
@@ -70,6 +74,19 @@ class E2ETestUtils:
         assert cmd_result.returncode == exp_return_code, \
             f"{error_msg}\n{cls.get_cmd_output_str(cmd_result)}"
 
+    @staticmethod
+    def _local_runtime_args(platform: str, event_logs: List[str], output_dir: str) -> List[str]:
+        """Keep the requested platform but use the cached Spark jars for local and HDFS fixtures."""
+        if platform == 'onprem' or any(urlparse(log).scheme not in ('', 'file', 'hdfs') for log in event_logs):
+            return []
+        resource = files('spark_rapids_pytools').joinpath('resources/onprem-configs.json')
+        local = json.loads(resource.read_text(encoding='utf-8'))['dependencies']['deployMode']['LOCAL']
+        version = get_spark_dep_version(local.get('activeBuildVer'))
+        config = {'api_version': 1.0, 'runtime': {'dependencies': local[version]}}
+        path = Path(output_dir) / 'local-runtime.json'
+        path.write_text(json.dumps(config), encoding='utf-8')
+        return ['--tools_config_file', str(path)]
+
     @classmethod
     def create_spark_rapids_qual_cmd(cls,
                                      *,
@@ -91,6 +108,7 @@ class E2ETestUtils:
             '--verbose',
             '--filter_apps', filter_apps
         ]
+        base_cmd.extend(cls._local_runtime_args(platform, event_logs, output_dir))
         if target_cluster_info:
             base_cmd.extend(['--target_cluster_info', target_cluster_info])
         return base_cmd
@@ -114,6 +132,7 @@ class E2ETestUtils:
             '-o', output_dir,
             '--verbose'
         ]
+        base_cmd.extend(cls._local_runtime_args(platform, event_logs, output_dir))
         if target_cluster_info:
             base_cmd.extend(['--target_cluster_info', target_cluster_info])
         return base_cmd

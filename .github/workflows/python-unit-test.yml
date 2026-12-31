@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           chmod +x scripts/prefetch_deps.sh
-          scripts/prefetch_deps.sh "$RAPIDS_USER_TOOLS_CACHE_FOLDER" "onprem,dataproc,emr,databricks_aws,databricks_azure" "user_tools/src/spark_rapids_pytools/resources"
+          scripts/prefetch_deps.sh "$RAPIDS_USER_TOOLS_CACHE_FOLDER" "onprem" "user_tools/src/spark_rapids_pytools/resources"
 
       - name: Upload cuDF plugin cache artifact
         uses: actions/upload-artifact@v6

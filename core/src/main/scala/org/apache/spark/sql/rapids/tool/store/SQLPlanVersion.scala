@@ -18,7 +18,7 @@ package org.apache.spark.sql.rapids.tool.store
 
 import scala.collection.mutable
 
-import com.nvidia.spark.rapids.tool.planparser.{BatchScanExecParser, DataWritingCommandExecParser, ReadParser}
+import com.nvidia.spark.rapids.tool.planparser.{BatchScanExecParser, DataWritingCommandExecParser, NoopWriteExecParser, ReadParser}
 import com.nvidia.spark.rapids.tool.planparser.iceberg.IcebergOps
 
 import org.apache.spark.sql.rapids.tool.{AccumToStageRetriever, AppBase}
@@ -125,25 +125,23 @@ class SQLPlanVersion(
 
     getToolsPlanGraph.allNodes
       .flatMap { node =>
-        // Try Iceberg-specific extraction first.
-        // - AppendData: extracted from simpleString
-        // - ReplaceData/WriteDelta: extracted from physicalPlanDescription
-        // - MergeRows: intentionally excluded (not a write operation)
-        val metaFromIceberg = if (checkIceberg) {
+        // Check the concrete noop writer before using application-wide Iceberg settings.
+        val writerMeta = if (NoopWriteExecParser.accepts(node, appInst)) {
+          Some(NoopWriteExecParser.getWriteOpMetaFromNode(node))
+        } else if (checkIceberg) {
+          // Iceberg uses simpleString for AppendData and physicalPlanDescription for
+          // ReplaceData/WriteDelta. MergeRows is not a write operation.
           IcebergOps.extractOpMeta(node, _sparkConfigProvider, physPlanOpt)
         } else {
           None
         }
-        val opMeta = metaFromIceberg match {
-          case Some(_) => metaFromIceberg
-          case _ =>
-            // Fall back to the generic DataWritingCommandExecParser which handles
-            // standard Spark write commands and DeltaLake.
-            if (DataWritingCommandExecParser.isWritingCmdExec(node.name.stripSuffix("$"))) {
-              Option(DataWritingCommandExecParser.getWriteOpMetaFromNode(node))
-            } else {
-              None
-            }
+        val opMeta = writerMeta.orElse {
+          // Fall back to standard Spark write commands and Delta Lake.
+          if (DataWritingCommandExecParser.isWritingCmdExec(node.name.stripSuffix("$"))) {
+            Option(DataWritingCommandExecParser.getWriteOpMetaFromNode(node))
+          } else {
+            None
+          }
         }
         opMeta.map(m =>
           WriteOperationRecord(sqlId, version, node.id, operationMeta = m))

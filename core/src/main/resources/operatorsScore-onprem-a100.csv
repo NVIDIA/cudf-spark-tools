@@ -329,3 +329,5 @@ StringDecode,1.5
 Sha2,1.5
 NTile,1.5
 ArraySort,1.5
+OverwriteByExpressionExec,1.5
+AppendDataExec,1.5

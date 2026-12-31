@@ -510,16 +510,6 @@
   ],
   "supportedExecs.csv": [
     {
-      "Exec": "OverwriteByExpressionExec",
-      "Params": "Input/Output",
-      "override": [
-        {
-          "key": "Supported",
-          "value": "TNEW"
-        }
-      ]
-    },
-    {
       "Exec": "OverwritePartitionsDynamicExec",
       "Params": "Input/Output",
       "override": [

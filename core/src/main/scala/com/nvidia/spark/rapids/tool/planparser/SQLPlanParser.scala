@@ -1434,6 +1434,9 @@ object SQLPlanParser extends ToolsLogging {
           ).parse
         case "WindowGroupLimit" =>
           WindowGroupLimitParser(node, checker, sqlID, app = Option(app)).parse
+        // Concrete writer metadata takes precedence over application-wide Iceberg settings.
+        case _ if NoopWriteExecParser.accepts(node, app) =>
+          NoopWriteExecParser.parseNode(node, checker, sqlID)
         case iwo if IcebergOps.accepts(iwo, Some(app)) =>
           // Iceberg ops: AppendData, MergeRows, ReplaceData, WriteDelta
           IcebergOps.createExecParser(

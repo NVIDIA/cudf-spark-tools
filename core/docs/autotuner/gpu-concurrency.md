@@ -101,6 +101,29 @@ flowchart TD
 
 Source and prospective target batches are parsed as exact positive byte counts, so equivalent spellings are compatible while even a one-byte difference is not. Known target batch changes continue through independent batch handling even though concurrency is suppressed.
 
+### OnPrem target GPU capacity
+
+Qualification and Profiling can size an OnPrem worker from its CPU cores and memory alone.
+The optional `gpu` block defaults to one GPU per worker. For example, this target has four
+GPUs with 32 GiB each, even if the GPU model is missing from the tool's catalog.
+
+```yaml
+workerInfo:
+  cpuCores: 64
+  memoryGB: 256
+  gpu: {count: 4, memory: 32768m}
+```
+
+- `gpu.memory` is the total capacity of **one** device. A positive Spark byte size such as
+  `32768m` overrides the catalog. An unrecognized `gpu.name` with explicit memory logs a warning.
+- Without `gpu.memory`, a recognized `gpu.name` supplies the catalog capacity.
+- With neither source, the tool skips the footprint-based `spark.rapids.sql.concurrentGpuTasks`
+  recommendation and explains how to provide capacity. It never assumes the platform default
+  GPU's memory for an OnPrem target. Other sizing recommendations remain available.
+
+The recommended cluster reports `Not specified` when the name is omitted. A negative count or
+malformed memory value fails validation. The legacy concurrency formula is unchanged.
+
 ## Nominal RMM pool
 
 The evidence numerator is a nominal target RMM pool, not raw device capacity, current free GPU memory, or an RMM pool measured on a running target. The current compatibility profile models the ordinary discrete-GPU runtime beginning with plugin 25.06.0.
@@ -132,7 +155,7 @@ All quantities below are byte counts. `alignDown512(value)` is `value & ~511L`. 
 | Order | Name | Exact rule | Role |
 | --- | --- | --- | --- |
 | 1 | Compatibility profile | Exactly one profile must match the resolved source plugin version. The current `discrete-gpu-rmm-v1` profile begins at 25.06.0 inclusive and has no upper version bound. | Selects runtime defaults, modeled inputs, and 512-byte alignment. No match or multiple matches fail closed. |
-| 2 | Target device capacity `D` | Parse the selected per-device capacity as a positive byte count. Its provenance is explicit target configuration when supplied, otherwise the selected or default device-catalog entry. | The model treats `D` as both CUDA total memory and pre-startup free memory. It is not measured free memory. |
+| 2 | Target device capacity `D` | Parse the selected per-device capacity as a positive byte count. Its provenance is explicit target configuration when supplied, otherwise the catalog entry for the named GPU or selected cloud instance. | The model treats `D` as both CUDA total memory and pre-startup free memory. It is not measured free memory. |
 | 3 | Modeled target inputs | Resolve target values or profile defaults. Exact allocation must be absent; UVM must be disabled; allocator mode must be `ASYNC`, `DEFAULT`, or `ARENA`, matched case-insensitively; shuffle mode must be `UCX` or `MULTITHREADED`; all three fractions must be finite and between 0 and 1 inclusive; base reserve and chunked-pack sizes must be nonnegative; and the bounce-buffer size must be nonnegative when the ASYNC plus UCX adjustment applies. | Unsupported or invalid inputs fail closed. These are modes modeled by this profile, not the complete set accepted by the plugin. |
 | 4 | Chunked-pack startup pool `C` | `C` is the effective `spark.rapids.sql.chunkedPack.poolSize`. | Represents the known allocation made before the plugin queries free memory. |
 | 5 | Nominal free memory `F` | `F = subtractExact(D, C)` and `F >= 0`. | Subtracts the known pre-RMM startup allocation. Overflow or `C > D` fails closed. |

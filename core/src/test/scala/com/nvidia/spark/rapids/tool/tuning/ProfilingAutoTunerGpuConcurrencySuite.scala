@@ -18,7 +18,7 @@ package com.nvidia.spark.rapids.tool.tuning
 
 import scala.collection.mutable
 
-import com.nvidia.spark.rapids.tool.{PlatformFactory, PlatformNames, ToolTestUtils}
+import com.nvidia.spark.rapids.tool.{GpuDevice, PlatformFactory, PlatformNames, ToolTestUtils}
 import com.nvidia.spark.rapids.tool.profiling.{Profiler, RecommendedCommentResult,
   StageAggGpuMetricsProfileResult}
 import com.nvidia.spark.rapids.tool.tuning.config.{TuningConfigEntry, TuningConfiguration,
@@ -103,6 +103,7 @@ class ProfilingAutoTunerGpuConcurrencySuite extends ProfilingAutoTunerSuiteBase 
       pluginVersion: String = "25.08.0",
       rapidsJars: Option[Seq[String]] = None,
       targetGpuMemory: Option[String] = Some("16g"),
+      onPremTarget: Option[TargetClusterProps] = None,
       tuningConfigs: Option[TuningConfiguration] = None,
       skipList: Seq[String] = Seq.empty,
       limitedLogicList: Seq[String] = Seq.empty,
@@ -120,13 +121,14 @@ class ProfilingAutoTunerGpuConcurrencySuite extends ProfilingAutoTunerSuiteBase 
     sourceBatch.foreach(sourceProperties.put(batchSizeKey, _))
     sourceExtra.foreach { case (key, value) => sourceProperties.put(key, value) }
 
-    val targetClusterInfo = ToolTestUtils.buildTargetClusterInfo(
+    val targetClusterInfo = onPremTarget.getOrElse(ToolTestUtils.buildTargetClusterInfo(
       workerNodeInstanceType = Some("g2-standard-16"),
       gpuMemory = targetGpuMemory,
       enforcedSparkProperties = targetEnforced,
       preserveSparkProperties = targetPreserve,
-      excludeSparkProperties = targetExclude)
-    val platform = PlatformFactory.createInstance(PlatformNames.DATAPROC, Some(targetClusterInfo))
+      excludeSparkProperties = targetExclude))
+    val platformName = if (onPremTarget.isDefined) PlatformNames.ONPREM else PlatformNames.DATAPROC
+    val platform = PlatformFactory.createInstance(platformName, Some(targetClusterInfo))
     configureEventLogClusterInfoForTest(
       platform,
       numCores = 16,
@@ -747,6 +749,41 @@ class ProfilingAutoTunerGpuConcurrencySuite extends ProfilingAutoTunerSuiteBase 
         footprintComment should include(expected)
       }
     }
+  }
+
+  private def onPremScenario(
+      name: Option[String],
+      memory: Option[String]): FootprintScenarioResult = {
+    val target = ToolTestUtils.buildTargetClusterInfo(
+      cpuCores = Some(64), memoryGB = Some(256L), gpuCount = Some(4),
+      gpuDevice = name, gpuMemory = memory)
+    runFootprintScenario(onPremTarget = Some(target))
+  }
+
+  test("OnPrem footprint sizing prefers explicit GPU memory over the catalog") {
+    val catalog = onPremScenario(Some("l4"), None)
+    catalog.value(concurrentGpuTasksKey) shouldBe Some("5")
+    catalog.commentText should include("device catalog as both CUDA total")
+
+    Seq(Some("l4"), Some("future-gpu"), None).foreach { name =>
+      val result = onPremScenario(name, Some("32768m"))
+      result.value(concurrentGpuTasksKey) shouldBe Some("7")
+      result.commentText should include("34359738368b from explicit target configuration")
+    }
+  }
+
+  test("OnPrem footprint sizing skips unknown or missing GPUs without explicit memory") {
+    val unknown = onPremScenario(Some("future-gpu"), None)
+    unknown.value(concurrentGpuTasksKey) shouldBe None
+    unknown.combinedValue(concurrentGpuTasksKey) shouldBe None
+    unknown.commentText should include("unknown target GPU 'future-gpu'")
+    val supported = GpuDevice.deviceMap.keys.toSeq.sorted.mkString(", ")
+    unknown.commentText should include(s"supported GPU name ($supported)")
+
+    val missing = onPremScenario(None, None)
+    missing.value(concurrentGpuTasksKey) shouldBe None
+    missing.combinedValue(concurrentGpuTasksKey) shouldBe None
+    missing.commentText should include("set gpu.memory or provide a supported GPU name")
   }
 
   test("pool integration fails closed and reports target capacity source") {

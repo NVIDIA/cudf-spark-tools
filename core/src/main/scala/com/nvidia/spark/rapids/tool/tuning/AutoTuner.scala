@@ -65,17 +65,17 @@ class GpuWorkerProps(
    * @see [[com.nvidia.spark.rapids.tool.GpuTypes]]
    */
   def setName(newName: String): Unit = {
-    this.name = newName.toLowerCase
+    this.name = Option(newName).fold("")(_.toLowerCase)
   }
 
+  private[tool] def specifiedName: Option[String] = Option(getName).filter(_.nonEmpty)
+
+  private[tool] def explicitCapacity: Option[TargetGpuDeviceMemoryCapacitySpec] =
+    InstanceInfo.explicitTargetGpuDeviceMemoryCapacitySpec(Option(memory))
+
   override def validate(): Unit = {
-    if (getName != null && getName.nonEmpty) {
-      device = GpuDevice.createInstance(getName).orElse {
-        val supportedGpus = GpuDevice.deviceMap.keys.mkString(", ")
-        throw new IllegalArgumentException(
-          s"Unsupported GPU type provided: $getName. Supported GPU types: $supportedGpus")
-      }
-    }
+    // WorkerInfo validates the name according to the type of target worker.
+    device = specifiedName.flatMap(GpuDevice.createInstance)
   }
 
   def isMissingInfo: Boolean = {
@@ -732,8 +732,7 @@ abstract class AutoTuner(
    */
   private def configureGPURecommendedInstanceType(): Unit = {
     val hasUsableTargetWorkerInfo = platform.getTargetWorkerInfo.exists { worker =>
-      worker.cpuCores > 0 && worker.memoryGB > 0 && worker.getGpu.count > 0 &&
-        worker.getGpu.device.isDefined
+      worker.cpuCores > 0 && worker.memoryGB > 0 && worker.getGpu.count > 0
     }
     if (selectedClusterSizingStrategy == ConstantTotalCoresStrategy &&
         !platform.isPlatformCSP && !hasUsableTargetWorkerInfo) {
@@ -891,8 +890,8 @@ abstract class AutoTuner(
       }
     }
 
-    val capacitySpec = platform.recommendedTargetGpuDeviceMemoryCapacitySpec
     for {
+      capacitySpec <- platform.recommendedTargetGpuDeviceMemoryCapacitySpec
       capacity <- parsePositiveBytes(capacitySpec.rawValue)
         .toRight("'target GPU device capacity' could not be resolved to a valid value")
       allocFraction <- parsedRuntimeValue(

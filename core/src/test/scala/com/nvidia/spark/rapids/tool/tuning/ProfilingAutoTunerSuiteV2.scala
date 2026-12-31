@@ -1031,18 +1031,23 @@ class ProfilingAutoTunerSuiteV2 extends ProfilingAutoTunerSuiteBase {
     }
   }
 
-  // This test verifies that an error is thrown when the target cluster YAML file
-  // contains resource properties (for OnPrem) except GPU.
-  test("Should fail when target cluster contains OnPrem resources except GPU") {
-    TrampolineUtil.withTempDir { tempDir =>
-      // workerInfo:
-      //   cpuCores: 16
-      //   memoryGB: 64
-      assertThrows[IllegalArgumentException] {
-        ToolTestUtils.createTargetClusterInfoFile(
-          tempDir.getAbsolutePath,
-          cpuCores = Some(16), memoryGB = Some(64))
-      }
+  test("OnPrem target workers default to one GPU when the GPU block is absent") {
+    val target = ToolTestUtils.buildTargetClusterInfo(cpuCores = Some(16), memoryGB = Some(64))
+    val platform = PlatformFactory.createInstance(PlatformNames.ONPREM, Some(target))
+    val worker = platform.recommendedWorkerNode.get
+    assert(worker.numGpus == 1)
+    assert(worker.cores == 16)
+    assert(worker.memoryMB == 64 * 1024L)
+  }
+
+  test("OnPrem target workers reject negative GPU counts and malformed memory") {
+    assertThrows[IllegalArgumentException] {
+      ToolTestUtils.buildTargetClusterInfo(cpuCores = Some(16), memoryGB = Some(64),
+        gpuCount = Some(-1))
+    }
+    assertThrows[IllegalArgumentException] {
+      ToolTestUtils.buildTargetClusterInfo(cpuCores = Some(16), memoryGB = Some(64),
+        gpuMemory = Some("invalid"))
     }
   }
 

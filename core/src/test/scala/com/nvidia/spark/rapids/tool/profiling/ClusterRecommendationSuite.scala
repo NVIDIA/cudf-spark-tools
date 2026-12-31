@@ -173,14 +173,14 @@ class ClusterRecommendationSuite extends ProfilingAutoTunerSuiteBase
       }
   }
 
-  test(s"test valid cluster shape recommendation on onprem") {
+  test(s"OnPrem reports an unspecified GPU when no target was supplied") {
     val expectedClusterInfo = RecommendedClusterInfo(
       vendor = PlatformNames.ONPREM,
       coresPerExecutor = 16,
       numWorkerNodes = -1,
       numGpusPerNode = 1,
       numExecutors = 8,
-      gpuDevice = GpuTypes.L4,
+      gpuDevice = "Not specified",
       dynamicAllocationEnabled = false,
       dynamicAllocationMaxExecutors = "N/A",
       dynamicAllocationMinExecutors = "N/A",

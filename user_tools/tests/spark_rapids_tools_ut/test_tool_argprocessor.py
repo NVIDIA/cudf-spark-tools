@@ -24,7 +24,7 @@ import pytest
 
 from spark_rapids_tools import CspEnv
 from spark_rapids_tools.cmdli.argprocessor import AbsToolUserArgModel, ArgValueCase
-from spark_rapids_tools.enums import QualFilterApp
+from spark_rapids_tools.enums import QualFilterApp, QualGpuClusterReshapeType
 from .conftest import SparkRapidsToolsUT, autotuner_prop_path, all_cpu_cluster_props, all_csps, \
     valid_tools_conf_files, invalid_tools_conf_files, valid_distributed_mode_tools_conf_files
 
@@ -342,6 +342,22 @@ class TestToolArgProcessor(SparkRapidsToolsUT):  # pylint: disable=too-few-publi
 
         uri_args = self.create_estimation_model_args_should_pass(custom_model_file=existing_model.as_uri())
         assert uri_args['customModelFile'] == existing_model.as_uri()
+
+    def test_qualification_gpu_cluster_recommendation(self, get_ut_data_dir):
+        eventlogs = f'{get_ut_data_dir}/eventlogs'
+
+        def parse(**kwargs):
+            return AbsToolUserArgModel.create_tool_args(
+                'qualification', platform='dataproc', eventlogs=eventlogs, **kwargs)
+
+        assert parse()['gpuClusterRecommendation'] == QualGpuClusterReshapeType.MATCH
+        for mode in QualGpuClusterReshapeType:
+            for value in (mode.value, mode.name):
+                args = parse(gpu_cluster_recommendation=value)
+                assert args['gpuClusterRecommendation'] == mode
+                assert not args['savingsCalculations']
+        with pytest.raises(SystemExit):
+            parse(gpu_cluster_recommendation='unknown')
 
     def test_qualification_speedup_threshold(self, get_ut_data_dir):
         eventlogs = f'{get_ut_data_dir}/eventlogs'

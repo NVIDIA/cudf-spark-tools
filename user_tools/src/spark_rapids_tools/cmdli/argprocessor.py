@@ -32,7 +32,7 @@ from spark_rapids_tools.utils import AbstractPropContainer, is_http_file
 from ..configuration.submission.distributed_config import DistributedToolsConfig
 from ..configuration.submission.local_config import LocalToolsConfig
 from ..configuration.tools_config import ToolsConfig
-from ..enums import QualFilterApp, CspEnv, QualEstimationModel, SubmissionMode
+from ..enums import QualFilterApp, CspEnv, QualEstimationModel, QualGpuClusterReshapeType, SubmissionMode
 from ..storagelib.csppath import CspPath
 from ..tools.speedup_category import validate_speedup_threshold
 
@@ -542,6 +542,7 @@ class QualifyUserArgModel(ToolUserArgModel):
     estimation_model_args: Optional[Dict] = dataclasses.field(default_factory=dict)
     submission_mode: Optional[SubmissionMode] = None
     speedup_threshold: Optional[float] = None
+    gpu_cluster_recommendation: Optional[QualGpuClusterReshapeType] = None
 
     @field_validator('speedup_threshold', mode='before')
     @classmethod
@@ -624,6 +625,7 @@ class QualifyUserArgModel(ToolUserArgModel):
             'estimationModelArgs': self.p_args['toolArgs']['estimationModelArgs'],
             'submissionMode': self.submission_mode,
             'speedupThreshold': self.speedup_threshold,
+            'gpuClusterRecommendation': self.gpu_cluster_recommendation or QualGpuClusterReshapeType.get_default(),
             'rapidOptions': rapids_options,
         }
         return wrapped_args

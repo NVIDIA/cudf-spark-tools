@@ -53,6 +53,7 @@ class ToolsCLI(object):  # pylint: disable=too-few-public-methods
                       tuning_configs: str = None,
                       qualx_config: str = None,
                       speedup_threshold: float = None,
+                      gpu_cluster_recommendation: str = None,
                       **rapids_options) -> Optional[str]:
         """The Qualification cmd provides estimated speedups by migrating Apache Spark applications
         to GPU accelerated clusters.
@@ -106,6 +107,10 @@ class ToolsCLI(object):  # pylint: disable=too-few-public-methods
         :param qualx_config: Path to a qualx-conf.yaml file to use for configuration.
                If not provided, the wrapper will use the default:
                https://github.com/NVIDIA/cudf-spark-tools/blob/main/user_tools/src/spark_rapids_pytools/resources/qualx-conf.yaml.
+        :param gpu_cluster_recommendation: MATCH (default) keeps the original GPU worker count.
+                JOB estimates fewer workers per application to match the CPU duration. CLUSTER
+                uses the largest such estimate for applications sharing the same GPU worker shape.
+                Estimates assume approximately linear scaling and require a known GPU worker count.
         :param speedup_threshold: Optional positive finite number specifying the lowest estimated GPU
                 speedup recommended by the qualification tool. When set, it replaces the speedup lower
                 bound in qualification-conf.yaml for every runtime and starts the speedup categories
@@ -146,6 +151,7 @@ class ToolsCLI(object):  # pylint: disable=too-few-public-methods
                                                          submission_mode=submission_mode,
                                                          target_cluster_info=target_cluster_info,
                                                          tuning_configs=tuning_configs,
+                                                         gpu_cluster_recommendation=gpu_cluster_recommendation,
                                                          speedup_threshold=speedup_threshold)
         if qual_args:
             rapids_options.update(qual_args['rapidOptions'])

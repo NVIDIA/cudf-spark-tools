@@ -23,6 +23,24 @@ averaging duration metrics accordingly.
 For more details, please visit the
 [Qualification Tool guide](https://docs.nvidia.com/spark-rapids/user-guide/latest/qualification/overview.html).
 
+#### Sizing a smaller GPU cluster
+
+Use `--gpu_cluster_recommendation JOB` to estimate how many GPU workers each application needs
+to finish within its observed CPU duration. Use `CLUSTER` for a shared target. It takes the largest
+per-application estimate for each combination of baseline worker type, GPU count per node and
+worker count. The default, `MATCH`, keeps the existing GPU recommendation.
+
+With eight GPU workers and a predicted 2× speedup, the default scaling model recommends
+`ceil(8 × 0.8 / 2) = 4` workers. This projects a GPU duration of 80% of the original CPU duration.
+Platform settings can override the scaling factor and two-worker minimum. The recommendation
+never increases an existing count. Unknown worker counts, unavailable predictions and speedups
+of 1× or less cannot justify a reduction.
+
+Look for `Recommended Cluster Shape` in `qualification_summary.csv`. The duration and speedup
+estimates reflect the resized target. Speedup filters still apply, so use `--speedup_threshold 1`
+to consider applications that match the CPU duration. Benchmark the proposed size before relying
+on it for a service-level agreement. The Spark tuning files still describe the original target.
+
 ### Profiling
 
 Provides a wrapper to simplify the execution of [cuDF plugin Profiling tool](https://docs.nvidia.com/spark-rapids/user-guide/latest/profiling/overview.html).

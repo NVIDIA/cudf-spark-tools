@@ -29,9 +29,10 @@ from spark_rapids_pytools.common.prop_manager import JSONPropertiesContainer, co
 from spark_rapids_pytools.common.sys_storage import FSUtil
 from spark_rapids_pytools.common.utilities import Utils, TemplateGenerator, ToolLogging
 from spark_rapids_pytools.rapids.qualification_core import QualificationCore
-from spark_rapids_tools.enums import QualFilterApp, QualEstimationModel, SubmissionMode
+from spark_rapids_tools.enums import QualFilterApp, QualEstimationModel, QualGpuClusterReshapeType, SubmissionMode
 from spark_rapids_tools.tools.additional_heuristics import AdditionalHeuristics
 from spark_rapids_tools.tools.cluster_config_recommender import ClusterConfigRecommender
+from spark_rapids_tools.tools.gpu_cluster_recommendation import recommend_gpu_workers
 from spark_rapids_tools.tools.qualification_stats_report import SparkQualificationStats
 from spark_rapids_tools.tools.qualx.qualx_main import predict
 from spark_rapids_tools.tools.speedup_category import (
@@ -481,6 +482,16 @@ class Qualification(QualificationCore):
             # info columns, even if `cluster_info_df` is empty.
             df = pd.merge(df, cluster_info_df, on=['App Name', 'App ID'], how='left')
             if len(cluster_info_df) > 0:
+                mode = self.wrapper_options.get('gpuClusterRecommendation') or QualGpuClusterReshapeType.MATCH
+                if mode != QualGpuClusterReshapeType.MATCH:
+                    specs = self.ctxt.platform.configs.get_value_silent('clusterSpecs') or {}
+                    df = recommend_gpu_workers(df, QualGpuClusterReshapeType(mode), specs)
+                    if 'Recommended Cluster Shape' in df:
+                        # Infer the displayed worker count and metadata from the same sized target.
+                        cluster_info_df = df
+                        self.ctxt.platform.update_ctxt_notes(
+                            'clusterShape', 'GPU worker estimates target the CPU duration. Check executor settings '
+                            'in the original tuning files before using a smaller cluster.')
                 self._infer_clusters_for_apps(cluster_info_df)
         except Exception as e:  # pylint: disable=broad-except
             self.logger.error('Unable to process cluster information. Cost savings will be disabled. '

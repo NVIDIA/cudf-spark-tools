@@ -41,6 +41,7 @@
 #    ├── stage_level_aggregated_task_metrics.csv
 #    ├── stage_level_all_metrics.csv
 #    ├── system_properties.csv
+#    ├── tasks.csv
 #    ├── unsupported_sql_plan.csv
 #    ├── wholestagecodegen_mapping.csv
 #    ├── write_operations.csv
@@ -1325,6 +1326,62 @@ reportDefinitions:
             dataType: String
             description: >-
               TBD
+      # TaskProfileResult
+      - label: coreRawTasksCSV
+        description: >-
+          One row per task attempt, including failed and speculative attempts.
+        fileName: tasks.csv
+        fileFormat: CSV
+        scope: per-app
+        columns:
+          - name: stageId
+            dataType: Int
+            description: Stage ID.
+          - name: stageAttemptId
+            dataType: Int
+            description: Stage attempt number.
+          - name: taskType
+            dataType: String
+            description: Spark task type.
+          - name: endReason
+            dataType: String
+            description: Reason the task ended.
+          - name: taskId
+            dataType: Long
+            description: Task ID.
+          - name: attempt
+            dataType: Int
+            description: Task attempt number.
+          - name: launchTime
+            dataType: Long
+            description: Launch time in epoch milliseconds.
+          - name: finishTime
+            dataType: Long
+            description: Finish time in epoch milliseconds.
+          - name: duration
+            dataType: Long
+            description: Elapsed task time in milliseconds.
+          - name: successful
+            dataType: Boolean
+            description: Whether the attempt succeeded.
+          - name: executorId
+            dataType: String
+            description: Executor running the task.
+          - name: host
+            dataType: String
+            description: Executor host.
+          - name: taskLocality
+            dataType: String
+            description: Scheduling locality.
+          - name: speculative
+            dataType: Boolean
+            description: Whether this was a speculative attempt.
+          - name: gettingResultTime
+            dataType: Long
+            description: Time result fetching started in epoch milliseconds, or zero.
+          - name: taskStatus
+            dataType: String
+            description: Spark task status.
       # FailedTaskProfileResults
       - label: coreRawFailedTasksCSV
         description: >-

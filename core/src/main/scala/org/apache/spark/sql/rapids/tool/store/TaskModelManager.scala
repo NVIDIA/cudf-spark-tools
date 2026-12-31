@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, NVIDIA CORPORATION.
+ * Copyright (c) 2024-2026, NVIDIA CORPORATION.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -81,6 +81,11 @@ class TaskModelManager {
     stageAttemptToTasks.get(stageID).map { stageAttempts =>
       stageAttempts.values.flatten
     }.getOrElse(Iterable.empty)
+  }
+
+  // Stream task attempts in stage/attempt order without collecting another copy of the tasks.
+  def taskIterator: Iterator[TaskModel] = {
+    stageAttemptToTasks.valuesIterator.flatMap(_.valuesIterator).flatMap(_.iterator)
   }
 
   // Returns the combined list of all tasks that satisfy the predicate function if it exists.

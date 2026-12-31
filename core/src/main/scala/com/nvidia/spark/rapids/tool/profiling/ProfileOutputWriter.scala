@@ -113,7 +113,12 @@ object ProfileOutputWriter {
    * Write a CSV file give the input header and data.
    */
   def writeCSVTable(header: String, outRows: Seq[ProfileResult], outputDir: String): Unit = {
-    if (outRows.nonEmpty) {
+    writeCSVRows(header, outRows.iterator, outputDir)
+  }
+
+  def writeCSVRows(header: String, rows: Iterator[ProfileResult], outputDir: String): Unit = {
+    val outRows = rows.buffered
+    if (outRows.hasNext) {
       // need to have separate CSV file per table, use header text
       // with spaces as _ and lowercase as filename
       val suffix = sanitizeFileName(header)
@@ -121,9 +126,8 @@ object ProfileOutputWriter {
       try {
         val headerString = outRows.head.outputHeaders.mkString(CSVDelimiter)
         csvWriter.write(headerString + "\n")
-        val rows = outRows.map(_.convertToCSVSeq())
-        rows.foreach { row =>
-          val formattedRow = row.map(stringIfempty)
+        outRows.foreach { row =>
+          val formattedRow = row.convertToCSVSeq().map(stringIfempty)
           val outStr = formattedRow.mkString(CSVDelimiter)
           csvWriter.write(outStr + "\n")
         }

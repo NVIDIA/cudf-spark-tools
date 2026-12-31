@@ -614,6 +614,26 @@ case class DriverAccumCase(
 case class UnsupportedSQLPlan(sqlID: Long, nodeID: Long, nodeName: String,
     nodeDesc: String, reason: String)
 
+case class TaskProfileResult(task: TaskModel) extends ProfileResult {
+  override def outputHeaders: Array[String] = OutHeaderRegistry.outputHeaders("TaskProfileResult")
+
+  private def fields(reason: String, executorId: String, host: String): Array[String] = Array(
+    task.stageId.toString, task.stageAttemptId.toString, task.taskType, reason,
+    task.taskId.toString, task.attempt.toString, task.launchTime.toString, task.finishTime.toString,
+    task.duration.toString, task.successful.toString, executorId, host, task.taskLocality,
+    task.speculative.toString, task.gettingResultTime.toString, task.taskStatus)
+
+  override def convertToSeq(): Array[String] = fields(task.endReason, task.executorId, task.host)
+
+  override def convertToCSVSeq(): Array[String] = {
+    val reason = if (task.successful) task.endReason else {
+      StringUtils.escapeMetaCharacters(task.endReason)
+    }
+    fields(StringUtils.reformatCSVString(reason), StringUtils.reformatCSVString(task.executorId),
+      StringUtils.reformatCSVString(task.host))
+  }
+}
+
 case class FailedTaskProfileResults(
     // task info
     stageId: Int,

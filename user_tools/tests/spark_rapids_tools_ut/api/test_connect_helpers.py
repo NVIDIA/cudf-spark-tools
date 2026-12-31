@@ -14,48 +14,19 @@
 
 """Tests for generic artifact-path lookups and Connect-specific helpers."""
 
-import os
-import shutil
-import tempfile
-import unittest
-
 from spark_rapids_tools.api_v1 import ProfCore, ProfWrapper
+from .test_api_base import ProfilerAPITestBase
 
 
-class TestConnectHelpers(unittest.TestCase):
+class TestConnectHelpers(ProfilerAPITestBase):
     """Verifies listing and reading Connect statement sidecars."""
 
-    sample_app_id = 'application_1234567890_0001'
-
     def setUp(self):
-        self.temp_dir = tempfile.mkdtemp()
-        self.prof_output = os.path.join(self.temp_dir, 'rapids_4_spark_profile')
-        self.prof_wrapper_output = os.path.join(self.temp_dir, 'prof_20260422010101_deadbeef')
-        self.prof_wrapper_core_output = os.path.join(self.prof_wrapper_output, 'rapids_4_spark_profile')
-        self.app_dir = os.path.join(self.prof_output, self.sample_app_id)
-        self.statements_dir = os.path.join(self.app_dir, 'connect_statements')
-        os.makedirs(self.statements_dir, exist_ok=True)
-        os.makedirs(os.path.join(
-            self.prof_wrapper_core_output,
-            self.sample_app_id,
-            'connect_statements'
-        ), exist_ok=True)
-
-        for base_dir in (self.prof_output, self.prof_wrapper_core_output):
-            app_dir = os.path.join(base_dir, self.sample_app_id)
-            statements_dir = os.path.join(app_dir, 'connect_statements')
-            with open(os.path.join(base_dir, 'profiling_status.csv'), 'w', encoding='utf-8') as fh:
-                fh.write('Event Log,Status,App ID,Attempt ID,App Name,Description\n')
-                fh.write(f'/path/to/eventlog,SUCCESS,{self.sample_app_id},0,ProfTest,ok\n')
-            with open(os.path.join(statements_dir, 'op-1.txt'), 'w', encoding='utf-8') as fh:
-                fh.write('SELECT 1')
-            with open(os.path.join(statements_dir, 'op-2.txt'), 'w', encoding='utf-8') as fh:
-                fh.write('SELECT 2')
-        with open(os.path.join(self.app_dir, 'secret.txt'), 'w', encoding='utf-8') as fh:
-            fh.write('SECRET')
-
-    def tearDown(self):
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
+        super().setUp()
+        for core_output in (self.prof_output, self.prof_wrapper_core_output):
+            self.write_app_artifact(core_output, 'connect_statements/op-1.txt', 'SELECT 1')
+            self.write_app_artifact(core_output, 'connect_statements/op-2.txt', 'SELECT 2')
+        self.write_app_artifact(self.prof_output, 'secret.txt', 'SECRET')
 
     def test_get_connect_statements_dir_returns_per_app_path(self):
         handler = ProfCore(self.prof_output)
@@ -79,6 +50,10 @@ class TestConnectHelpers(unittest.TestCase):
         self.assertTrue(str(status_path).endswith('/rapids_4_spark_profile/profiling_status.csv'))
         self.assertTrue(str(stmt_dir).endswith(
             f'/rapids_4_spark_profile/{self.sample_app_id}/connect_statements'))
+
+    def test_load_connect_statement_from_wrapper(self):
+        handler = ProfWrapper(self.prof_wrapper_output)
+        self.assertEqual(handler.load_connect_statement(self.sample_app_id, 'op-1'), 'SELECT 1')
 
     def test_list_connect_statement_ops_returns_sorted_operation_ids(self):
         handler = ProfCore(self.prof_output)

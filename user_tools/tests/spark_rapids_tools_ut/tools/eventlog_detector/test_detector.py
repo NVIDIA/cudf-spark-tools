@@ -16,8 +16,10 @@
 # pylint: disable=too-few-public-methods  # test classes naturally have few methods
 
 import json
+import struct
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 
 from spark_rapids_tools.storagelib import CspPath
@@ -117,6 +119,39 @@ class TestRapidsLog:
         assert result.tool_execution is ToolExecution.PROFILING
         assert result.spark_runtime is SparkRuntime.SPARK_RAPIDS
         assert result.app_id == "g"
+
+
+def _write_lz4_log(path: Path, events: list) -> None:
+    """Write one compressed lz4-java ``LZ4Block`` plus the end mark."""
+    data = "".join(json.dumps(e) + "\n" for e in events).encode("utf-8")
+    payload = pa.compress(data, codec="lz4_raw", asbytes=True)
+    header = struct.Struct("<8sBiii")
+    path.write_bytes(
+        header.pack(b"LZ4Block", 0x26, len(payload), len(data), 0)
+        + payload
+        + header.pack(b"LZ4Block", 0x16, 0, 0, 0)
+    )
+
+
+class TestSparkLz4Logs:
+    """Test detection on LZ4-compressed Spark event logs."""
+
+    def test_single_lz4_file_classifies_as_qualification(self, tmp_path):
+        log = tmp_path / "app-1.lz4"
+        _write_lz4_log(log, [env_update({"spark.master": "local"})])
+        result = detect_spark_runtime(CspPath(str(log)))
+        assert result.tool_execution is ToolExecution.QUALIFICATION
+        assert result.spark_runtime is SparkRuntime.SPARK
+
+    def test_rapids_signal_in_later_lz4_segment(self, tmp_path):
+        d = tmp_path / "eventlog_v2_app-1"
+        d.mkdir()
+        _write_lz4_log(d / "events_1_app-1.lz4", [env_update({"spark.rapids.sql.enabled": "false"})])
+        _write_lz4_log(d / "events_2_app-1.lz4", [build_info()])
+        result = detect_spark_runtime(CspPath(str(d)))
+        assert result.tool_execution is ToolExecution.PROFILING
+        assert result.spark_runtime is SparkRuntime.SPARK_RAPIDS
+        assert result.event_log_path.endswith("/events_2_app-1.lz4")
 
 
 class TestCpuFastPath:

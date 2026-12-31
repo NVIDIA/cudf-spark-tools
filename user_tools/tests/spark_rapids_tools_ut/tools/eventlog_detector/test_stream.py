@@ -16,8 +16,10 @@
 # pylint: disable=too-few-public-methods  # test classes naturally have few methods
 
 import gzip
+import struct
 from pathlib import Path
 
+import pyarrow as pa
 import pytest
 import zstandard as zstd
 
@@ -49,6 +51,17 @@ def _write_zstd(path: Path) -> None:
     cctx = zstd.ZstdCompressor()
     raw = ("\n".join(SAMPLE_LINES) + "\n").encode("utf-8")
     path.write_bytes(cctx.compress(raw))
+
+
+def _lz4_block(data: bytes, method: int = 0x20) -> bytes:
+    """One lz4-java ``LZ4Block`` block (checksum left as zero)."""
+    payload = pa.compress(data, codec="lz4_raw", asbytes=True) if method == 0x20 and data else data
+    # Level 6 is what Spark's default 32k block size produces.
+    return struct.pack("<8sBiii", b"LZ4Block", method | 6, len(payload), len(data), 0) + payload
+
+
+def _lz4_stream(*chunks: bytes) -> bytes:
+    return b"".join(_lz4_block(c) for c in chunks) + _lz4_block(b"", method=0x10)
 
 
 @pytest.fixture
@@ -106,10 +119,39 @@ class TestZstdStream:
         assert collected == SAMPLE_LINES
 
 
+class TestLz4BlockStream:
+    """Test streaming Spark's LZ4 (lz4-java ``LZ4Block``) event logs."""
+
+    def test_yields_all_lines(self, tmp_path):
+        raw = ("\n".join(SAMPLE_LINES) + "\n").encode("utf-8")
+        p = tmp_path / "eventlog.lz4"
+        # Lines split across blocks, a stored block, and two concatenated streams.
+        p.write_bytes(
+            _lz4_stream(raw[:10], raw[10:70])
+            + _lz4_block(raw[70:90], method=0x10)
+            + _lz4_stream(raw[90:])
+        )
+        with open_event_log_stream(CspPath(str(p))) as lines:
+            collected = list(lines)
+        assert collected == SAMPLE_LINES
+
+    @pytest.mark.parametrize("content", [
+        b"not an lz4 block stream at all",
+        _lz4_block(b"a" * 100)[:-1],
+        _lz4_block(b"a" * 100)[:12],
+    ], ids=["bad-magic", "truncated-data", "truncated-header"])
+    def test_corrupt_file_raises_read_error(self, tmp_path, content):
+        p = tmp_path / "eventlog.lz4"
+        p.write_bytes(content)
+        with pytest.raises(EventLogReadError):
+            with open_event_log_stream(CspPath(str(p))) as lines:
+                list(lines)
+
+
 class TestUnsupportedCompression:
     """Test that unsupported compression formats raise UnsupportedCompressionError."""
 
-    @pytest.mark.parametrize("suffix", [".lz4", ".snappy", ".lzf", ".weirdcodec"])
+    @pytest.mark.parametrize("suffix", [".snappy", ".lzf", ".weirdcodec"])
     def test_unsupported_suffix_raises(self, tmp_path, suffix):
         p = tmp_path / f"eventlog{suffix}"
         p.write_bytes(b"some-bytes")

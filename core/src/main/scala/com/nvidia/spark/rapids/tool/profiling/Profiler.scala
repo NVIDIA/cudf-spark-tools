@@ -439,6 +439,8 @@ class Profiler(hadoopConf: Configuration, appArgs: ProfileArgs, enablePB: Boolea
     profileOutputWriter.writeCSVTable(APP_LEVEL_RECOMMENDATION_SIGNALS,
       app.appLevelRecommendationSignals)
     profileOutputWriter.writeText("\n### C. Health Check###\n")
+    profileOutputWriter.writeCSVTable(RunningTaskView.label,
+      RunningTaskView.rows(profilerResult.app))
     profileOutputWriter.writeCSVTable(ProfFailedTaskView.getLabel, app.failedTasks)
     profileOutputWriter.writeTable(ProfFailedStageView.getLabel, app.failedStages)
     profileOutputWriter.writeTable(ProfFailedJobsView.getLabel, app.failedJobs)

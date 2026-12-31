@@ -117,6 +117,7 @@ object QualRawReportGenerator extends ToolsLogging {
         app.appId, Set.empty[Long], Set.empty[Long])
       pWriter.writeCSVTable(APP_LEVEL_RECOMMENDATION_SIGNALS, appLevelRecommendationSignals)
       pWriter.writeText("\n### C. Health Check###\n")
+      pWriter.writeCSVTable(RunningTaskView.label, RunningTaskView.rows(app))
       pWriter.writeCSVTable(QualFailedTaskView.getLabel, QualFailedTaskView.getRawView(Seq(app)))
       pWriter.writeTable(
         QualFailedStageView.getLabel, QualFailedStageView.getRawView(Seq(app)))

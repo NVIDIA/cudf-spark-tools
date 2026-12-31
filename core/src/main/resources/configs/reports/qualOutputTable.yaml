@@ -331,7 +331,7 @@ qualTableDefinitions:
           Colon separated list of the stages of the operator
   - label: stagesCSVReport
     description: >-
-      Report containing the details of each stage in the SQL
+      One row per application stage ID, combining attempts and shared SQL stages
     fileName: stages.csv
     scope: per-app
     columns:
@@ -350,7 +350,7 @@ qualTableDefinitions:
       - name: Stage Estimated
         dataType: Boolean
         description: >-
-          Whether the stage runtime is estimated or not(true/false)
+          True when there is no direct SQL operator mapping for this stage
   - label: clusterInfoJSONReport
     description: >-
       Report containing the details of the cluster

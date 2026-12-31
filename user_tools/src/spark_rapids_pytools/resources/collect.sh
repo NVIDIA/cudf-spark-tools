@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Copyright (c) 2023-2025, NVIDIA CORPORATION. All rights reserved.
+# Copyright (c) 2023-2026, NVIDIA CORPORATION. All rights reserved.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -137,8 +137,8 @@ fi
 # Check for the jar file(s) and output the result
 found_files=0
 
-# Use for loop to handle potential multiple jar files
-for jar_file in "$jar_dir"/rapids-4-spark*.jar; do
+# Match the main plugin with or without the Ivy group prefix, excluding tools and dependencies.
+for jar_file in "$jar_dir"/{,com.nvidia_}{rapids-4-spark,cudf-spark}_*.jar; do
     # Check if the file exists (handles case where no files match)
     if [ -f "$jar_file" ]; then
         ls -l "$jar_file" >> "$OUTPUT_NODE_INFO"

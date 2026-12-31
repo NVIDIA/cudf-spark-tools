@@ -152,6 +152,30 @@ class ApplicationInfoSuite extends BaseNoSparkSuite {
     assert(apps.head.attemptId == 1)
   }
 
+  test("test rapids jar fallback when only dependencies are on the classpath") {
+    val conf = new Configuration()
+    val path = s"$logDir/rapids_join_eventlog.zstd"
+    val app = new ApplicationInfo(conf, EventLogPathProcessor.getEventLogInfo(path, conf).head._1)
+    val collect = new CollectInformation(Seq(app))
+    val plugin = "cudf-spark_2.13-26.10.0.jar"
+    val distributed = s"file:/dist/$plugin"
+    val legacy = "rapids-4-spark_2.12-25.08.0.jar"
+
+    Seq("cudf-spark-jni-26.10.0.jar", "cudf-spark-private_2.13-26.10.0.jar",
+      "cudf-26.10.0-cuda12.jar").foreach { dependency =>
+      app.classpathEntries = Map(dependency -> "System Classpath")
+      app.sparkProperties = Map("spark.yarn.dist.jars" -> s"$dependency,$distributed,$legacy")
+      assert(collect.getRapidsJARInfo.map(_.jar).sorted ===
+        Seq(dependency, distributed, legacy).sorted)
+    }
+
+    // A localized copy of the same plugin must not trigger a multiple-jar warning.
+    val local = s"/local/$plugin"
+    app.classpathEntries = Map(local -> "System Classpath")
+    app.sparkProperties = Map("spark.yarn.dist.jars" -> distributed)
+    assert(collect.getRapidsJARInfo.map(_.jar) === Seq(local))
+  }
+
   runConditionalTest(
     "profile Databricks 17.3 RAPIDS GPU eventlog",
     () => (ToolUtils.isSpark340OrLater(),

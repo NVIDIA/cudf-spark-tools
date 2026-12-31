@@ -761,17 +761,13 @@ def load_csv_files(
 
     jars_tbl = scan_tbl('rapids_accelerator_jar_and_cudf_jar', warn_on_error=False)
     if not jars_tbl.empty:
-        jars_list = list(jars_tbl['Rapids4Spark jars'].str.split('/').str[-1].str[:-4])
-
-        # Parse cudfVersion, rapids4sparkVersion, bmRunnerVersion:
-        for jar in jars_list:
-            if jar.startswith('cudf'):
-                cudf_version = jar
-
-            if jar.startswith('rapids-4-spark_'):
+        for path in jars_tbl['Rapids4Spark jars']:
+            jar = path.replace('\\', '/').split('/')[-1].removeprefix('com.nvidia_').removesuffix('.jar')
+            if jar.startswith(('rapids-4-spark_', 'cudf-spark_')):
                 rapids_4_spark_version = jar
-
-            if jar.startswith('rapids-4-spark-benchmarks_'):
+            elif jar.startswith('cudf') and not jar.startswith('cudf-spark'):
+                cudf_version = jar
+            elif jar.startswith('rapids-4-spark-benchmarks_'):
                 bm_runner_version = jar
 
     if not app_info.empty:

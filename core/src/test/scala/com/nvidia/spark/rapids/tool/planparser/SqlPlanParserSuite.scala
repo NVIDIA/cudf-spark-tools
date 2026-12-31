@@ -421,6 +421,24 @@ class SQLPlanParserSuite extends BasePlanParserSuite with Matchers {
       allExecInfo.filter(_.exec.contains("CreateDataSourceTableAsSelectCommand"))
     }
     assertSizeAndNotSupported(1, parquet.toSeq)
+    val summary = parquet.head.getUnsupportedExecSummaryRecord(0).head
+    summary.opAction shouldBe OpActions.IgnorePerf
+    summary.details should include("If the target is a Hive text table")
+    summary.details should include("spark.rapids.sql.format.hive.text.write.enabled=true")
+  }
+
+  test("Unsupported Hive ORC scan guidance preserves triage and specific reasons") {
+    val scan = ExecInfo.createExecNoNode(1, "Scan hiveorc", "", 1.0, None, 0,
+      OpTypes.ReadExec, isSupported = false, children = None, expressions = Seq.empty)
+    val summary = scan.getUnsupportedExecSummaryRecord(0).head
+    summary.opAction shouldBe OpActions.Triage
+    summary.details should include("spark.sql.hive.convertMetastoreOrc=true")
+
+    val other = scan.copy(execRef = OpRef.fromExec("Scan orc"))
+    other.getUnsupportedExecSummaryRecord(0).head.details shouldBe "Unsupported IO format"
+
+    scan.setUnsupportedExecReason(ops.UnsupportedReasonRef.UNSUPPORTED_COMPRESSION)
+    scan.getUnsupportedExecSummaryRecord(0).head.details shouldBe "Unsupported compression"
   }
 
   test("Stages and jobs failure") {

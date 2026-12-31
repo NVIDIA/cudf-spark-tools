@@ -16,7 +16,9 @@
 # pylint: disable=too-few-public-methods  # test classes naturally have few methods
 
 import gzip
+import io
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import zstandard as zstd
@@ -136,3 +138,44 @@ class TestIoFailure:
         with pytest.raises(_MarkerError):
             with open_event_log_stream(plain_file):
                 raise _MarkerError("not an I/O failure")
+
+    def test_caller_oserror_propagates(self, plain_file):  # pylint: disable=redefined-outer-name
+        with pytest.raises(PermissionError, match="cannot write output"):
+            with open_event_log_stream(plain_file) as lines:
+                next(lines)
+                raise PermissionError("cannot write output")
+
+    def test_read_oserror_during_iteration_raises_read_error(self):
+        class _FailingByteStream(io.RawIOBase):
+            """Byte stream that yields one line and fails on the next read."""
+
+            def __init__(self):
+                self._reads = 0
+                self.was_closed = False
+
+            def readable(self) -> bool:
+                return True
+
+            def readinto(self, b):
+                self._reads += 1
+                if self._reads == 1:
+                    data = b'{"Event":"SparkListenerLogStart"}\n'
+                    b[: len(data)] = data
+                    return len(data)
+                raise OSError("disk read failed")
+
+            def close(self) -> None:
+                self.was_closed = True
+                super().close()
+
+        failing_stream = _FailingByteStream()
+        mock_path = MagicMock(spec=CspPath)
+        mock_path.base_name.return_value = "eventlog.inprogress"
+        mock_path.open_input_stream.return_value = failing_stream
+
+        with pytest.raises(EventLogReadError, match="disk read failed"):
+            with open_event_log_stream(mock_path) as lines:
+                assert next(lines) == '{"Event":"SparkListenerLogStart"}'
+                next(lines)
+
+        assert failing_stream.was_closed

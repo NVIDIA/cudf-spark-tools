@@ -1,2 +1,2 @@
-App Name,App ID,Attempt ID,App Duration,Executor CPU Time Percent,SQL Ids with Failures,Unsupported Read File Formats and Types,Unsupported Write Data Format,Complex Types,Nested Complex Types,Potential Problems,Longest SQL Duration,SQL Stage Durations Sum,App Duration Estimated,Total Core Seconds
-"ProcessLargeDataset",application_1724877841851_0016,4,43657,56.93,"","","","","","",25263,25226,false,1094
+App Name,App ID,Attempt ID,App Duration,Executor CPU Time Percent,SQL Ids with Failures,Unsupported Read File Formats and Types,Unsupported Write Data Format,Complex Types,Nested Complex Types,Potential Problems,Longest SQL Duration,SQL Stage Durations Sum,App Duration Estimated,Total Core Seconds,SQL DF Duration
+"ProcessLargeDataset",application_1724877841851_0016,4,43657,56.93,"","","","","","",25263,25226,false,1094,28859

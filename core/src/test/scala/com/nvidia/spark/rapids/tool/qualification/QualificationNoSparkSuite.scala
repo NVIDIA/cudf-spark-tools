@@ -1009,6 +1009,7 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
       info.rootExecutionID
     }
     assert(rootIdToSqlId(Some(5L)).keySet == Set(5, 6, 7, 8, 9, 10))
+    var sqlDfDuration = 0L
     QToolTestCtxtBuilder(eventlogs = Array(eventlog))
       .withChecker(
         QToolResultCoreChecker("check the sql durations is counted twice")
@@ -1017,8 +1018,15 @@ class QualificationNoSparkSuite extends BaseNoSparkSuite {
           .withCheckBlock(
             "make sure the durations of the sqlId's are not double counted",
             qRes => {
-              assert (qRes.appSummaries.head.sparkSqlDFWallClockDuration < totalSqlDuration)
+              sqlDfDuration = qRes.appSummaries.head.sparkSqlDFWallClockDuration
+              assert(sqlDfDuration > 0L && sqlDfDuration < totalSqlDuration)
             }))
+      .withChecker(
+        QToolOutFileCheckerImpl("check the application summary SQL duration")
+          .withTableLabel("qualCoreCSVSummary")
+          .withContentVisitor("report the estimated SQL wall-clock duration", csvF => {
+            csvF.getColumn("SQL DF Duration").map(_.toLong) should contain only sqlDfDuration
+          }))
       .build()
   }
 

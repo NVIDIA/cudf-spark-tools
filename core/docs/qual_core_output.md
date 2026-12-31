@@ -111,6 +111,7 @@ The output files are defined in the following format:
 | SQL Stage Durations Sum | The total wallClockDuration of all the stages in the app. The wallClockDuration is calculated as (submissionTime - completionTime) of the given stage |
 | App Duration Estimated | Whether the app duration is estimated or not(true/false). If we had to estimate it, the value will be 'True' and it means the eventlog was missing the application finished event, so we will use the last job or sql execution time we find as the end time used to calculate the duration. |
 | Total Core Seconds | Sums the execution time for all executors multiplied by the number of cores in each executor to get total core seconds for the application. |
+| SQL DF Duration | Estimated wall-clock time in milliseconds spent on SQL and DataFrame operations, based on their share of total task time after excluding job overhead. |
 
 ### perSqlCSVReport
 

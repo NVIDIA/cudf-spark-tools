@@ -139,6 +139,39 @@ class ProfilingAutoTunerSuiteV2 extends ProfilingAutoTunerSuiteBase {
     memoryRecommendations(List("spark.memory.offHeap.size")) shouldBe withoutExclude
   }
 
+  Seq(
+    (32L, "7373m"),
+    (64L, "8g")
+  ).foreach { case (memoryGB, pinnedPool) =>
+    test(s"profiling hybrid scan with off-heap enforced disabled counts no off-heap " +
+        s"on a ${memoryGB}g worker") {
+      val props = mutable.LinkedHashMap[String, String](
+        "spark.executor.cores" -> "8",
+        "spark.memory.offHeap.enabled" -> "true",
+        "spark.memory.offHeap.size" -> "8g",
+        "spark.sql.sources.useV1SourceList" -> "parquet",
+        "spark.rapids.sql.hybrid.parquet.enabled" -> "true")
+      val platform = PlatformFactory.createInstance(PlatformNames.ONPREM,
+        Some(ToolTestUtils.buildTargetClusterInfo(cpuCores = Some(8), memoryGB = Some(memoryGB),
+          gpuCount = Some(1), gpuDevice = Some(GpuTypes.L4.toString),
+          enforcedSparkProperties = Map("spark.memory.offHeap.enabled" -> "false"))))
+      configureEventLogClusterInfoForTest(platform, numCores = 8, numWorkers = 2,
+        sparkProperties = props.toMap)
+      val autoTuner = buildAutoTunerForTests(
+        getMockInfoProvider(0, Seq(0), Seq(0.0), props, Some(testSparkVersion)), platform)
+      val (properties, comments) = autoTuner.getRecommendedProperties()
+      val output = Profiler.getAutoTunerResultsAsString(properties, comments)
+      output should not include "--conf spark.memory.offHeap.size="
+      Seq(
+        "--conf spark.executor.memory=16g",
+        s"--conf spark.rapids.memory.pinnedPool.size=$pinnedPool",
+        "--conf spark.memory.offHeap.enabled=false",
+        hybridScanOffHeapDisabledComment).foreach(line => output should include(line))
+      autoTuner.combineSparkProperties(properties)
+        .find(_.property == "spark.memory.offHeap.enabled").map(_.value) shouldBe Some("false")
+    }
+  }
+
   test("profiling does not derive maxPartitionBytes from CI34 cache-only input") {
     val ci34CacheInput = 3292825256.0
 

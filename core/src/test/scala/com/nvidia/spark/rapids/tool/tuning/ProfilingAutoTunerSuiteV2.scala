@@ -158,6 +158,35 @@ class ProfilingAutoTunerSuiteV2 extends ProfilingAutoTunerSuiteBase {
       .contains("512m"))
   }
 
+  test("recommend a longer cache interval only for enabled Iceberg catalogs") {
+    val catalog = "org.apache.iceberg.spark.SparkCatalog"
+    val sessionCatalog = "org.apache.iceberg.spark.SparkSessionCatalog"
+    val interval = "cache.expiration-interval-ms"
+    val logProps = mutable.LinkedHashMap(defaultDataprocProps.toSeq: _*)
+    logProps ++= Map(
+      "spark.sql.catalog.spark_catalog" -> sessionCatalog,
+      "spark.sql.catalog.analytics-1" -> catalog,
+      s"spark.sql.catalog.analytics-1.$interval" -> "30000",
+      "spark.sql.catalog.analytics-1.type" -> "hive",
+      "spark.sql.catalog.other" -> "org.example.OtherCatalog",
+      "spark.sql.catalog.disabled" -> catalog,
+      "spark.sql.catalog.disabled.cache-enabled" -> "false",
+      "spark.sql.catalog.uncached" -> catalog,
+      s"spark.sql.catalog.uncached.$interval" -> "0",
+      "spark.sql.catalog.forever" -> catalog,
+      s"spark.sql.catalog.forever.$interval" -> "-1",
+      "spark.sql.catalog.longer" -> catalog,
+      s"spark.sql.catalog.longer.$interval" -> "900000")
+    val provider = getMockInfoProvider(0, Seq(0), Seq(0.0), logProps, Some(testSparkVersion))
+    val platform = PlatformFactory.createInstance(PlatformNames.DATAPROC)
+    configureEventLogClusterInfoForTest(platform, sparkProperties = logProps.toMap)
+    val (props, _) = buildAutoTunerForTests(provider, platform).getRecommendedProperties()
+    val intervals = props.filter(_.name.endsWith(interval)).map(p => p.name -> p.getTuneValue())
+    assert(intervals.toMap == Map(
+      s"spark.sql.catalog.analytics-1.$interval" -> "600000",
+      s"spark.sql.catalog.spark_catalog.$interval" -> "600000"))
+  }
+
   test("cache serializer is recommended when SQL cache evidence was observed") {
     val (properties, _) = runCacheSerializerAutoTuner(hasSqlCache = true)
 

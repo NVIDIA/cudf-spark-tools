@@ -405,7 +405,9 @@ class TestPreprocess(SparkRapidsToolsUT):
             ['app1', 'sql1', 'node1', True, '', 'Exec1'],
             ['app1', 'sql2', 'node2', False, 'IgnoreNoPerf', 'Exec2'],
             ['app2', 'sql1', 'node1', False, '', 'WholeStageCodegen3'],
-            ['app2', 'sql1', 'node2', False, '', 'Exec4']
+            ['app2', 'sql1', 'node2', False, '', 'Exec4'],
+            # An empty Exec Name in execs.csv can be read as a float (#1456).
+            ['app2', 'sql1', 'node3', False, '', float('nan')]
         ], columns=['App ID', 'SQL ID', 'SQL Node Id', 'Exec Is Supported', 'Action', 'Exec Name'])
         # Call function
         result = load_qtool_execs(test_data)
@@ -413,8 +415,8 @@ class TestPreprocess(SparkRapidsToolsUT):
         # Verify results
         assert isinstance(result, pd.DataFrame)
         assert list(result.columns) == ['App ID', 'SQL ID', 'SQL Node Id', 'Exec Is Supported']
-        assert len(result) == 4
-        assert result['Exec Is Supported'].tolist() == [True, True, True, False]
+        assert len(result) == 5
+        assert result['Exec Is Supported'].tolist() == [True, True, True, False, False]
 
     def test_load_datasets(self):
         """Test load_datasets function"""
